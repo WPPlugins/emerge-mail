@@ -1,0 +1,95 @@
+<?php
+
+namespace Emerge_Mail;
+
+defined( 'ABSPATH' ) || exit;
+
+class Settings {
+
+	public const OPTION_ENC_KEY        = 'emerge_encryption_key';
+	public const OPTION_THROTTLE_BULK  = 'emerge_throttle_bulk';
+	public const OPTION_IGNORE_FROM    = 'emerge_ignore_from';
+	public const OPTION_FROM_NAME      = 'emerge_from_name';
+	public const OPTION_REPLY_TO_ADMIN = 'emerge_reply_to_admin';
+	public const OPTION_SUPPRESSIONS   = 'emerge_suppressions';
+	public const OPTION_DB_VERSION     = 'emerge_db_version';
+
+	public function get_oauth_base_url(): string {
+		return rtrim( EMERGE_MAIL_OAUTH_BASE_URL, '/' );
+	}
+
+	public function is_throttle_enabled(): bool {
+		return (bool) get_option( self::OPTION_THROTTLE_BULK, false );
+	}
+
+	public function is_ignore_from_enabled(): bool {
+		return (bool) get_option( self::OPTION_IGNORE_FROM, false );
+	}
+
+	public function is_reply_to_admin_enabled(): bool {
+		return (bool) get_option( self::OPTION_REPLY_TO_ADMIN, false );
+	}
+
+	/**
+	 * Stored From name. Returns empty string when unset, in which case the
+	 * caller should fall back to the site title.
+	 */
+	public function get_from_name(): string {
+		return trim( (string) get_option( self::OPTION_FROM_NAME, '' ) );
+	}
+
+	/**
+	 * @return array<int, string>
+	 */
+	public function get_suppressions(): array {
+		$val = get_option( self::OPTION_SUPPRESSIONS, array() );
+		if ( ! is_array( $val ) ) {
+			return array();
+		}
+		return array_values( array_filter( $val, 'is_string' ) );
+	}
+
+	public function get_encryption_key(): string {
+		$key = (string) get_option( self::OPTION_ENC_KEY, '' );
+		if ( '' === $key ) {
+			$key = Crypto::generate_key();
+			update_option( self::OPTION_ENC_KEY, $key, false );
+		}
+		return $key;
+	}
+
+	public function crypto(): Crypto {
+		return new Crypto( $this->get_encryption_key() );
+	}
+
+	/**
+	 * @param array<string, mixed> $data
+	 */
+	public function update( array $data ): void {
+		if ( array_key_exists( 'throttle_bulk', $data ) ) {
+			update_option( self::OPTION_THROTTLE_BULK, (bool) $data['throttle_bulk'], false );
+		}
+		if ( array_key_exists( 'ignore_from', $data ) ) {
+			update_option( self::OPTION_IGNORE_FROM, (bool) $data['ignore_from'], false );
+		}
+		if ( array_key_exists( 'reply_to_admin', $data ) ) {
+			update_option( self::OPTION_REPLY_TO_ADMIN, (bool) $data['reply_to_admin'], false );
+		}
+		if ( array_key_exists( 'from_name', $data ) ) {
+			$from_name = sanitize_text_field( (string) $data['from_name'] );
+			update_option( self::OPTION_FROM_NAME, $from_name, false );
+		}
+		if ( array_key_exists( 'suppressions', $data ) && is_array( $data['suppressions'] ) ) {
+			$allowed = array_keys( Suppression_Manager::definitions() );
+			$clean   = array_values(
+				array_unique(
+					array_intersect(
+						array_map( 'strval', $data['suppressions'] ),
+						$allowed
+					)
+				)
+			);
+			update_option( self::OPTION_SUPPRESSIONS, $clean, false );
+		}
+	}
+}

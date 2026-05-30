@@ -1,0 +1,22 @@
+.emerge-provider-button {
+	display: inline-flex !important;
+	align-items: center;
+	gap: 8px;
+	height: auto !important;
+	padding: 6px 14px !important;
+	line-height: 1.4;
+	vertical-align: middle;
+}
+.emerge-provider-button + .emerge-provider-button { margin-left: 8px; }
+.emerge-provider-button svg { flex-shrink: 0; display: block; }
+.emerge-icon-button {
+	padding: 0 6px !important;
+	min-height: 26px;
+	line-height: 1;
+	display: inline-flex !important;
+	align-items: center;
+	justify-content: center;
+	vertical-align: middle;
+}
+.emerge-icon-button + .emerge-icon-button { margin-left: 4px; }
+.emerge-icon-button svg { display: block; }

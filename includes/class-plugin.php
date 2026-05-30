@@ -1,0 +1,90 @@
+<?php
+
+namespace Emerge_Mail;
+
+defined( 'ABSPATH' ) || exit;
+
+final class Plugin {
+
+	private static ?self $instance = null;
+
+	public static function instance(): self {
+		if ( null === self::$instance ) {
+			self::$instance = new self();
+		}
+		return self::$instance;
+	}
+
+	public function init(): void {
+		$this->load_dependencies();
+		add_action( 'plugins_loaded', array( $this, 'boot' ) );
+	}
+
+	private function load_dependencies(): void {
+		require_once EMERGE_MAIL_PATH . 'includes/class-crypto.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-settings.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-pkce.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-oauth-client.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-connection-store.php';
+		require_once EMERGE_MAIL_PATH . 'includes/interface-mail-provider.php';
+		require_once EMERGE_MAIL_PATH . 'includes/abstract-mail-provider.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-message.php';
+		require_once EMERGE_MAIL_PATH . 'includes/providers/class-mime-builder.php';
+		require_once EMERGE_MAIL_PATH . 'includes/providers/class-gmail-provider.php';
+		require_once EMERGE_MAIL_PATH . 'includes/providers/class-microsoft-provider.php';
+		require_once EMERGE_MAIL_PATH . 'includes/providers/class-provider-factory.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-orchestrator.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-mailer.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-token-scheduler.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-log-store.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-suppression-manager.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-log-list-table.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-admin.php';
+	}
+
+	public function boot(): void {
+		$settings    = new Settings();
+		$connections = new Connection_Store( $settings );
+		$oauth       = new OAuth_Client( $settings );
+		$oauth->register();
+
+		$providers    = new Providers\Provider_Factory( $settings, $oauth );
+		$orchestrator = new Orchestrator( $settings, $connections, $providers );
+		$log_store    = new Log_Store();
+
+		( new Mailer( $settings, $orchestrator ) )->register();
+		( new Token_Scheduler( $settings, $connections, $providers ) )->register();
+		( new Suppression_Manager( $settings, $log_store ) )->register();
+		( new Admin( $settings, $connections, $oauth, $orchestrator, $log_store ) )->register();
+
+		add_action( Log_Store::HOOK_PRUNE, array( $log_store, 'prune' ) );
+
+		$this->maybe_run_migrations();
+		$this->ensure_log_prune_scheduled();
+	}
+
+	private function maybe_run_migrations(): void {
+		$stored = (string) get_option( Settings::OPTION_DB_VERSION, '0' );
+		if ( version_compare( $stored, EMERGE_MAIL_VERSION, '<' ) ) {
+			Log_Store::create_table();
+			update_option( Settings::OPTION_DB_VERSION, EMERGE_MAIL_VERSION, false );
+		}
+	}
+
+	private function ensure_log_prune_scheduled(): void {
+		if ( ! wp_next_scheduled( Log_Store::HOOK_PRUNE ) ) {
+			wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', Log_Store::HOOK_PRUNE );
+		}
+	}
+
+	public static function on_activation(): void {
+		if ( ! class_exists( '\\Emerge_Mail\\Log_Store' ) ) {
+			require_once EMERGE_MAIL_PATH . 'includes/class-log-store.php';
+		}
+		Log_Store::create_table();
+		update_option( Settings::OPTION_DB_VERSION, EMERGE_MAIL_VERSION, false );
+		if ( ! wp_next_scheduled( Log_Store::HOOK_PRUNE ) ) {
+			wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', Log_Store::HOOK_PRUNE );
+		}
+	}
+}

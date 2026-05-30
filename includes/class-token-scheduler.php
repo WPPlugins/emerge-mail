@@ -1,0 +1,96 @@
+<?php
+
+namespace Emerge_Mail;
+
+use Emerge_Mail\Providers\Provider_Factory;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Background token maintenance via Action Scheduler (or WP-Cron fallback).
+ */
+class Token_Scheduler {
+
+	public const HOOK = 'emerge_maintain_tokens';
+	public const GROUP = 'emerge-mail';
+
+	public function __construct(
+		private readonly Settings $settings,
+		private readonly Connection_Store $connections,
+		private readonly Provider_Factory $providers,
+	) {}
+
+	public function register(): void {
+		add_action( self::HOOK, array( $this, 'run' ) );
+		add_action( 'init', array( $this, 'schedule' ) );
+	}
+
+	public function schedule(): void {
+		if ( $this->is_scheduled() ) {
+			return;
+		}
+
+		if ( function_exists( 'as_schedule_recurring_action' ) ) {
+			as_schedule_recurring_action(
+				time() + HOUR_IN_SECONDS,
+				HOUR_IN_SECONDS,
+				self::HOOK,
+				array(),
+				self::GROUP
+			);
+			return;
+		}
+
+		if ( ! wp_next_scheduled( self::HOOK ) ) {
+			wp_schedule_event( time() + HOUR_IN_SECONDS, 'hourly', self::HOOK );
+		}
+	}
+
+	public function unschedule(): void {
+		if ( function_exists( 'as_unschedule_all_actions' ) ) {
+			as_unschedule_all_actions( self::HOOK, array(), self::GROUP );
+		}
+		wp_clear_scheduled_hook( self::HOOK );
+	}
+
+	public function run(): void {
+		foreach ( $this->connections->all() as $connection ) {
+			if ( ( $connection['status'] ?? '' ) !== 'active' ) {
+				continue;
+			}
+
+			$provider = $this->providers->make( (string) ( $connection['provider'] ?? '' ) );
+			if ( ! $provider ) {
+				continue;
+			}
+
+			$expiry = (int) ( $connection['expiry'] ?? 0 );
+			/**
+			 * Filters how far before expiry the scheduler proactively refreshes
+			 * an access token. Sites with infrequent cron runs may want a wider
+			 * buffer to avoid sends arriving on an already-expired token.
+			 *
+			 * @param int $seconds Lead time in seconds.
+			 */
+			$lead = (int) apply_filters( 'emerge_mail_token_refresh_lead_time', 15 * MINUTE_IN_SECONDS );
+			if ( $expiry > time() + max( 0, $lead ) ) {
+				continue;
+			}
+
+			$refreshed = $provider->refresh_token( $connection );
+			if ( is_wp_error( $refreshed ) ) {
+				$this->connections->set_status( (string) $connection['id'], 'expired' );
+				continue;
+			}
+
+			$this->connections->update_tokens( $connection, $refreshed );
+		}
+	}
+
+	private function is_scheduled(): bool {
+		if ( function_exists( 'as_next_scheduled_action' ) ) {
+			return (bool) as_next_scheduled_action( self::HOOK, array(), self::GROUP );
+		}
+		return (bool) wp_next_scheduled( self::HOOK );
+	}
+}
