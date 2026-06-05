@@ -5,71 +5,212 @@ namespace Emerge_Mail;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Custom-table store for suppressed-notification log entries.
+ * Custom-table store for plugin event log entries (suppressions, send
+ * errors, sync bounces).
  *
- * Lives in its own table ({$wpdb->prefix}emerge_suppression_log) rather than
+ * Lives in its own table ({$wpdb->prefix}emerge_mail_event_log) rather than
  * a CPT so log rows don't bloat wp_posts/wp_postmeta or interleave with
  * content auto-increment IDs. Pruned daily by the scheduler.
+ *
+ * The `type` column follows a `category.subcategory[.detail]` dot
+ * convention. See `Event` for the namespace catalog.
  */
 class Log_Store {
 
-	public const HOOK_PRUNE             = 'emerge_prune_suppression_log';
+	public const HOOK_PRUNE             = 'emerge_mail_prune_event_log';
 	public const RETENTION_DAYS_DEFAULT = 30;
+
+	public const SEVERITY_INFO    = 'info';
+	public const SEVERITY_WARNING = 'warning';
+	public const SEVERITY_ERROR   = 'error';
+
+	/**
+	 * Suffix of the previous table name (`{prefix}emerge_suppression_log`).
+	 * Detected and renamed in place on first boot after upgrade.
+	 */
+	private const LEGACY_TABLE_SUFFIX = 'emerge_suppression_log';
+
+	/**
+	 * Old prune hook name; retired when the table renamed. Unscheduled in
+	 * the migration to avoid an orphan WP-Cron entry.
+	 */
+	private const LEGACY_PRUNE_HOOK = 'emerge_prune_suppression_log';
 
 	public static function table_name(): string {
 		global $wpdb;
-		return $wpdb->prefix . 'emerge_suppression_log';
+		return $wpdb->prefix . 'emerge_mail_event_log';
 	}
 
 	public static function create_table(): void {
 		global $wpdb;
+		self::maybe_migrate_legacy_table();
+
 		$table           = self::table_name();
 		$charset_collate = $wpdb->get_charset_collate();
 		$sql             = "CREATE TABLE $table (
 			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
 			created_at INT UNSIGNED NOT NULL,
 			type VARCHAR(64) NOT NULL DEFAULT '',
+			severity VARCHAR(16) NOT NULL DEFAULT 'info',
 			to_email VARCHAR(255) NOT NULL DEFAULT '',
 			subject VARCHAR(255) NOT NULL DEFAULT '',
+			connection_id VARCHAR(64) NULL,
+			message_id VARCHAR(255) NULL,
 			context LONGTEXT NULL,
 			PRIMARY KEY  (id),
 			KEY idx_created (created_at),
-			KEY idx_type (type)
+			KEY idx_type (type),
+			KEY idx_severity (severity)
 		) $charset_collate;";
 
 		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 		dbDelta( $sql );
+
+		// Rename existing rows that used the pre-namespace type strings
+		// (`comments.*`, `updates.*`, `user_account.*`, `new_user.*`) into
+		// the new `suppression.*` namespace. One-time UPDATE, gated by the
+		// presence of any unprefixed row so it's idempotent.
+		self::maybe_rename_legacy_types();
+	}
+
+	/**
+	 * Renames `{prefix}emerge_suppression_log` to `{prefix}emerge_mail_event_log`
+	 * on first run after the 1.1.0 upgrade. Skips silently when the new table
+	 * already exists or the old one doesn't.
+	 */
+	private static function maybe_migrate_legacy_table(): void {
+		global $wpdb;
+		$new_table = self::table_name();
+		$legacy    = $wpdb->prefix . self::LEGACY_TABLE_SUFFIX;
+
+		if ( $new_table === $legacy ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- INFORMATION_SCHEMA introspection.
+		$legacy_exists = (int) $wpdb->get_var(
+			$wpdb->prepare( 'SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s', DB_NAME, $legacy )
+		);
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- INFORMATION_SCHEMA introspection.
+		$new_exists = (int) $wpdb->get_var(
+			$wpdb->prepare( 'SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s', DB_NAME, $new_table )
+		);
+
+		if ( $legacy_exists > 0 && 0 === $new_exists ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Migration rename: both names built from $wpdb->prefix + fixed suffixes.
+			$wpdb->query( "RENAME TABLE {$legacy} TO {$new_table}" );
+		}
+
+		// Old prune hook may still be on the WP-Cron schedule; unschedule
+		// it so it doesn't fire with no handler attached after the rename.
+		wp_clear_scheduled_hook( self::LEGACY_PRUNE_HOOK );
+	}
+
+	/**
+	 * One-time rename of existing rows: the suppression entries used to
+	 * be stored under `comments.*`, `updates.*`, `user_account.*`,
+	 * `new_user.*`. They now live under `suppression.*`. Gated by the
+	 * presence of any unprefixed row so we don't pay the UPDATE cost on
+	 * already-migrated sites.
+	 */
+	private static function maybe_rename_legacy_types(): void {
+		global $wpdb;
+		$table = self::table_name();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $table from $wpdb->prefix + literal.
+		$pending = (int) $wpdb->get_var(
+			"SELECT COUNT(*) FROM {$table} WHERE type LIKE 'comments.%' OR type LIKE 'updates.%' OR type LIKE 'user_account.%' OR type LIKE 'new_user.%'"
+		);
+		if ( $pending <= 0 ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; the UPDATE has no user input.
+		$wpdb->query(
+			"UPDATE {$table}
+			 SET type = CONCAT('suppression.', type)
+			 WHERE type LIKE 'comments.%'
+			    OR type LIKE 'updates.%'
+			    OR type LIKE 'user_account.%'
+			    OR type LIKE 'new_user.%'"
+		);
 	}
 
 	public static function drop_table(): void {
 		global $wpdb;
 		$table = self::table_name();
-		$wpdb->query( "DROP TABLE IF EXISTS {$table}" ); // phpcs:ignore WordPress.DB
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix + literal.
+		$wpdb->query( "DROP TABLE IF EXISTS {$table}" );
 	}
 
 	/**
-	 * Persist a suppressed-notification entry.
+	 * Persist an event entry. Fires `emerge_mail_event_logged` with the
+	 * hydrated Event after a successful insert.
 	 *
 	 * @param array<string, mixed> $context Optional JSON-encodable detail.
 	 */
-	public function record( string $type, string $to_email, string $subject, array $context = array() ): void {
+	public function record(
+		string $type,
+		string $to_email,
+		string $subject,
+		array $context = array(),
+		string $severity = self::SEVERITY_INFO,
+		?string $connection_id = null,
+		?string $message_id = null
+	): void {
 		global $wpdb;
+		$created_at = time();
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table; rows are append-only and not cached.
-		$wpdb->insert(
+		$inserted = $wpdb->insert(
 			self::table_name(),
 			array(
-				'created_at' => time(),
-				'type'       => substr( $type, 0, 64 ),
-				'to_email'   => substr( (string) $to_email, 0, 255 ),
-				'subject'    => substr( (string) $subject, 0, 255 ),
-				'context'    => empty( $context ) ? null : wp_json_encode( $context ),
+				'created_at'    => $created_at,
+				'type'          => substr( $type, 0, 64 ),
+				'severity'      => self::normalize_severity( $severity ),
+				'to_email'      => substr( (string) $to_email, 0, 255 ),
+				'subject'       => substr( (string) $subject, 0, 255 ),
+				'connection_id' => null === $connection_id ? null : substr( $connection_id, 0, 64 ),
+				'message_id'    => null === $message_id ? null : substr( $message_id, 0, 255 ),
+				'context'       => empty( $context ) ? null : wp_json_encode( $context ),
 			),
-			array( '%d', '%s', '%s', '%s', '%s' )
+			array( '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s' )
 		);
+		if ( false === $inserted ) {
+			return;
+		}
+
+		$id    = (int) $wpdb->insert_id;
+		$event = new Event(
+			$id,
+			$created_at,
+			$type,
+			self::normalize_severity( $severity ),
+			(string) $to_email,
+			(string) $subject,
+			$connection_id,
+			$message_id,
+			$context,
+		);
+
+		/**
+		 * Fires after a new event-log row is written. Receives the fully
+		 * hydrated Event so subscribers don't need to re-query the DB.
+		 * Use `$event->type_starts_with('send.bounce.hard.')` to filter
+		 * by namespace.
+		 *
+		 * @param Event $event
+		 */
+		do_action( 'emerge_mail_event_logged', $event );
+	}
+
+	private static function normalize_severity( string $severity ): string {
+		return in_array( $severity, array( self::SEVERITY_INFO, self::SEVERITY_WARNING, self::SEVERITY_ERROR ), true )
+			? $severity
+			: self::SEVERITY_INFO;
 	}
 
 	/**
-	 * @param array{type?: string, per_page?: int, page?: int, orderby?: string, order?: string} $args
+	 * @param array{type?: string, severity?: string, per_page?: int, page?: int, orderby?: string, order?: string} $args
 	 * @return array<int, array<string, mixed>>
 	 */
 	public function find( array $args = array() ): array {
@@ -78,49 +219,73 @@ class Log_Store {
 		$per_page = max( 1, (int) ( $args['per_page'] ?? 20 ) );
 		$page     = max( 1, (int) ( $args['page'] ?? 1 ) );
 		$offset   = ( $page - 1 ) * $per_page;
-		$orderby  = in_array( ( $args['orderby'] ?? '' ), array( 'created_at', 'type', 'to_email', 'subject' ), true )
+		$orderby  = in_array( ( $args['orderby'] ?? '' ), array( 'created_at', 'type', 'severity', 'to_email', 'subject' ), true )
 			? $args['orderby']
 			: 'created_at';
 		$order    = 'asc' === strtolower( (string) ( $args['order'] ?? '' ) ) ? 'ASC' : 'DESC';
 
-		if ( ! empty( $args['type'] ) ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; $orderby is restricted to a fixed allowlist via in_array above; $order is either 'ASC' or 'DESC'.
-			$rows = $wpdb->get_results(
-				$wpdb->prepare(
-					"SELECT * FROM {$table} WHERE type = %s ORDER BY {$orderby} {$order} LIMIT %d OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-					(string) $args['type'],
-					$per_page,
-					$offset
-				),
-				ARRAY_A
-			);
-		} else {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; $orderby is restricted to a fixed allowlist via in_array above; $order is either 'ASC' or 'DESC'.
-			$rows = $wpdb->get_results(
-				$wpdb->prepare(
-					"SELECT * FROM {$table} ORDER BY {$orderby} {$order} LIMIT %d OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-					$per_page,
-					$offset
-				),
-				ARRAY_A
-			);
-		}
+		[ $where, $params ] = $this->build_where( $args );
+		$params[]           = $per_page;
+		$params[]           = $offset;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; $orderby is restricted via allowlist; $order is 'ASC'/'DESC'; user params bound via prepare.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT * FROM {$table} WHERE {$where} ORDER BY {$orderby} {$order} LIMIT %d OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$params
+			),
+			ARRAY_A
+		);
 		return is_array( $rows ) ? $rows : array();
 	}
 
 	/**
-	 * @param array{type?: string} $args
+	 * @param array{type?: string, severity?: string} $args
 	 */
 	public function count( array $args = array() ): int {
 		global $wpdb;
-		$table = self::table_name();
-		if ( empty( $args['type'] ) ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $table from $wpdb->prefix.
-			return (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" );
+		$table              = self::table_name();
+		[ $where, $params ] = $this->build_where( $args );
+
+		if ( empty( $params ) ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; $where is a static '1=1' in this branch.
+			return (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} WHERE {$where}" );
 		}
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $table from $wpdb->prefix; type is sent through $wpdb->prepare.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; user params bound via prepare.
 		return (int) $wpdb->get_var(
-			$wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE type = %s", (string) $args['type'] ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE {$where}", $params ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		);
+	}
+
+	/**
+	 * @param array<string, mixed> $args
+	 * @return array{0:string, 1:array<int, mixed>}
+	 */
+	private function build_where( array $args ): array {
+		$clauses = array();
+		$params  = array();
+
+		if ( ! empty( $args['type'] ) ) {
+			// Allow prefix-match (`send.bounce.`) so callers can scope by
+			// namespace without enumerating every leaf type.
+			$type = (string) $args['type'];
+			if ( str_ends_with( $type, '.' ) ) {
+				$clauses[] = 'type LIKE %s';
+				global $wpdb;
+				$params[] = $wpdb->esc_like( $type ) . '%';
+			} else {
+				$clauses[] = 'type = %s';
+				$params[]  = $type;
+			}
+		}
+		if ( ! empty( $args['severity'] ) ) {
+			$clauses[] = 'severity = %s';
+			$params[]  = self::normalize_severity( (string) $args['severity'] );
+		}
+
+		return array(
+			empty( $clauses ) ? '1=1' : implode( ' AND ', $clauses ),
+			$params,
 		);
 	}
 
@@ -150,7 +315,7 @@ class Log_Store {
 	public function purge_all(): int {
 		global $wpdb;
 		$table = self::table_name();
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $table from $wpdb->prefix.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix.
 		return (int) $wpdb->query( "TRUNCATE TABLE {$table}" );
 	}
 
@@ -164,7 +329,7 @@ class Log_Store {
 		$days   = (int) apply_filters( 'emerge_mail_log_retention_days', self::RETENTION_DAYS_DEFAULT );
 		$cutoff = time() - max( 1, $days ) * DAY_IN_SECONDS;
 		$table  = self::table_name();
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $table from $wpdb->prefix; cutoff sent through $wpdb->prepare.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; cutoff sent through $wpdb->prepare.
 		return (int) $wpdb->query(
 			$wpdb->prepare( "DELETE FROM {$table} WHERE created_at < %d", $cutoff ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		);

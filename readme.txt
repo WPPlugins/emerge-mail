@@ -4,7 +4,7 @@ Tags: gmail, oauth, smtp, transactional-email, notifications
 Requires at least: 6.0
 Tested up to: 7.0
 Requires PHP: 8.1
-Stable tag: 1.0.0
+Stable tag: 1.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -27,8 +27,8 @@ Because the From address is your own authenticated mailbox, messages benefit fro
 * Full `wp_mail` compatibility: To/Cc/Bcc (including from headers), HTML bodies, multipart alternative, attachments, custom headers, RFC 2822 address formats including comma-separated lists and quoted display names, non-UTF-8 charsets.
 * RFC 2047 encoding for non-ASCII subjects and display names.
 * One-click **Send test** button per connection.
-* Email Controls page: opt-in suppression of WordPress core self-notifications you don't want to receive (comment moderation, automatic updates, new-user registered, etc.) — recorded to a Suppression Log instead.
-* Suppression Log page: standard WordPress list table with type filter, bulk delete, and automatic 30-day pruning.
+* Email Controls page: opt-in suppression of WordPress core self-notifications you don't want to receive (comment moderation, automatic updates, new-user registered, etc.) — recorded to the Activity Log instead.
+* Activity Log page: unified record of suppressed notifications, provider send errors, and recipient bounces — with type and severity filters, bulk delete, and automatic 30-day pruning.
 * Last-error visibility per connection and a site-wide admin notice on recent failures.
 * Automatic hourly token refresh (Action Scheduler when available, WP-Cron fallback).
 * Safe fallback to default WordPress mail delivery on any failure — the plugin never blocks email.
@@ -94,7 +94,7 @@ Yes. Set it in **Sender settings → From name** on the main settings page. Leav
 
 = Can I suppress noisy WordPress notifications I don't care about? =
 
-Yes. Open **Emerge Mail → Email Controls** and tick the notifications you want stopped. Eight WordPress core admin/editor notifications are listed (comment moderation, new comments, password reset notices, new user registrations, and automatic-update results). Suppressed notifications are recorded in **Emerge Mail → Suppression Log** so you still have an audit trail. End-user notifications (password resets, account changes, new-user welcome) are intentionally not listed — users need those.
+Yes. Open **Emerge Mail → Email Controls** and tick the notifications you want stopped. Eight WordPress core admin/editor notifications are listed (comment moderation, new comments, password reset notices, new user registrations, and automatic-update results). Suppressed notifications are recorded in **Emerge Mail → Activity Log** so you still have an audit trail. End-user notifications (password resets, account changes, new-user welcome) are intentionally not listed — users need those.
 
 = Does the plugin read my mailbox? =
 
@@ -167,10 +167,22 @@ To deliver mail, Emerge Mail communicates with three external services. By insta
 2. Connect Gmail / Connect Microsoft buttons with provider logos.
 3. Sender settings: From name, Reply-To, Bulk sending, and From header options.
 4. Email Controls: opt-in suppression of WordPress core admin/editor self-notifications.
-5. Suppression Log: every suppressed notification with type filter and bulk delete.
+5. Activity Log: suppressed notifications, provider send errors, and recipient bounces in one table with type and severity filters.
 6. Site-wide admin notice surfaced when a connection has failed recently.
 
 == Changelog ==
+
+= 1.1.0 =
+* New: "Other admin notices" catch-all in Email Controls. When enabled, suppresses any email sent solely to the Administration Email Address that isn't already covered by a specific filter (WooCommerce order notifications, security alerts, backup reports, etc.). Use the `emerge_mail_suppress_other_admin` filter to whitelist specific messages.
+* New: unified Activity Log replaces the Suppression Log. Stores suppressed notifications, provider send errors, and synchronous recipient bounces in one table with type and severity filters.
+* New (pro): synchronous bounce detection. Provider errors from Gmail/Microsoft Graph that indicate recipient-side rejection (invalid address, mailbox full, user unknown) are classified and logged as `send.bounce.*` events.
+* New (pro): provider send-error logging. Quota-exceeded, auth-expired, and other provider failures are logged as `send.error.*` events.
+* New: `emerge_mail_event_logged` action — fires after each log entry. Subscribers receive a hydrated `Event` DTO and can filter by type prefix (`$event->type_starts_with('send.bounce.hard.')`).
+* New: `emerge_mail_after_send_attempt` action — fires once per mailbox attempt with the connection id, message, and outcome. Useful for third-party logging integrations.
+* New: pro feature gate via the `EMERGE_MAIL_PRO` constant (and `emerge_mail_pro_enabled` filter). All pro features route through `Pro_Gate::is_enabled()`.
+* Changed: `wp_mail()` return value now reflects the failure type. Transport-side failures (provider quota, auth expired, provider 5xx, network blip — classified as `send.error.*`) fall back to WordPress's default mail delivery, preserving the multi-provider / multi-filter fallback chain the previous version relied on. Recipient-side failures (invalid address, mailbox full, user unknown — classified as `send.bounce.*`) return `false`, since no transport can rescue them — callers like Emerge Campaigns and contact-form plugins can detect and record the failure. The fallback is also preserved for the "no mailbox configured yet" case. Override the default via the new `emerge_mail_fallback_on_failure` filter (4th param is the classified event type).
+* Changed: the "Emerge Mail: connection failure" admin notice is now scoped to the WordPress Dashboard and the Plugins screen. It no longer leaks into every other plugin's admin pages.
+* Schema: table renamed from `emerge_suppression_log` to `emerge_mail_event_log`. Added `severity`, `connection_id`, `message_id` columns. Existing suppression rows and settings migrated in place on first boot.
 
 = 1.0.0 =
 * Initial release.

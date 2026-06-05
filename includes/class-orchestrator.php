@@ -215,13 +215,40 @@ class Orchestrator {
 
 	/**
 	 * Attempt to send via a single connection, including the auth-expired
-	 * refresh-and-retry recovery path.
+	 * refresh-and-retry recovery path. Fires `emerge_mail_after_send_attempt`
+	 * once per call, regardless of which branch the attempt took.
 	 *
 	 * @param array<string, mixed> $connection
 	 * @return true|\WP_Error
 	 */
 	private function try_one( array $connection, Message $message ) {
-		$id       = (string) ( $connection['id'] ?? '' );
+		$id     = (string) ( $connection['id'] ?? '' );
+		$result = $this->try_one_inner( $connection, $message, $id );
+
+		/**
+		 * Fires after each send attempt against a specific mailbox. The
+		 * orchestrator may attempt several mailboxes per `wp_mail()` call —
+		 * this hook fires once per attempt, not once per `wp_mail` call,
+		 * so logging subscribers can correlate failures to the specific
+		 * mailbox that produced them.
+		 *
+		 * @param string         $connection_id Mailbox the attempt ran against.
+		 * @param Message        $message       Composed message that was sent.
+		 * @param true|\WP_Error $result        Outcome of the attempt.
+		 */
+		do_action( 'emerge_mail_after_send_attempt', $id, $message, $result );
+
+		return $result;
+	}
+
+	/**
+	 * Original try_one body, kept as a helper so the single emit-point above
+	 * can wrap every return path without repeating the action call.
+	 *
+	 * @param array<string, mixed> $connection
+	 * @return true|\WP_Error
+	 */
+	private function try_one_inner( array $connection, Message $message, string $id ) {
 		$provider = $this->providers->make( (string) ( $connection['provider'] ?? '' ) );
 		if ( ! $provider ) {
 			return $this->record_failure( $id, new \WP_Error( 'emerge_no_provider', __( 'Mail provider not available.', 'emerge-mail' ) ) );

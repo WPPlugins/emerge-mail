@@ -10,7 +10,8 @@ if ( ! class_exists( '\WP_List_Table' ) ) {
 
 class Log_List_Table extends \WP_List_Table {
 
-	private string $type_filter = '';
+	private string $type_filter     = '';
+	private string $severity_filter = '';
 
 	public function __construct(
 		private readonly Log_Store $store,
@@ -28,6 +29,7 @@ class Log_List_Table extends \WP_List_Table {
 		return array(
 			'cb'         => '<input type="checkbox" />',
 			'created_at' => __( 'Date', 'emerge-mail' ),
+			'severity'   => __( 'Severity', 'emerge-mail' ),
 			'type'       => __( 'Type', 'emerge-mail' ),
 			'to_email'   => __( 'Recipient', 'emerge-mail' ),
 			'subject'    => __( 'Subject', 'emerge-mail' ),
@@ -37,6 +39,7 @@ class Log_List_Table extends \WP_List_Table {
 	protected function get_sortable_columns(): array {
 		return array(
 			'created_at' => array( 'created_at', true ),
+			'severity'   => array( 'severity', false ),
 			'type'       => array( 'type', false ),
 		);
 	}
@@ -52,7 +55,10 @@ class Log_List_Table extends \WP_List_Table {
 		$page     = max( 1, (int) $this->get_pagenum() );
 
 		$this->type_filter = isset( $_REQUEST['type'] ) // phpcs:ignore WordPress.Security.NonceVerification
-			? sanitize_key( wp_unslash( (string) $_REQUEST['type'] ) ) // phpcs:ignore WordPress.Security.NonceVerification
+			? sanitize_text_field( wp_unslash( (string) $_REQUEST['type'] ) ) // phpcs:ignore WordPress.Security.NonceVerification
+			: '';
+		$this->severity_filter = isset( $_REQUEST['severity'] ) // phpcs:ignore WordPress.Security.NonceVerification
+			? sanitize_key( wp_unslash( (string) $_REQUEST['severity'] ) ) // phpcs:ignore WordPress.Security.NonceVerification
 			: '';
 
 		$orderby = isset( $_REQUEST['orderby'] ) ? sanitize_key( wp_unslash( (string) $_REQUEST['orderby'] ) ) : 'created_at'; // phpcs:ignore WordPress.Security.NonceVerification
@@ -67,9 +73,12 @@ class Log_List_Table extends \WP_List_Table {
 		if ( '' !== $this->type_filter ) {
 			$args['type'] = $this->type_filter;
 		}
+		if ( '' !== $this->severity_filter ) {
+			$args['severity'] = $this->severity_filter;
+		}
 
 		$this->items = $this->store->find( $args );
-		$total       = $this->store->count( '' !== $this->type_filter ? array( 'type' => $this->type_filter ) : array() );
+		$total       = $this->store->count( $this->count_args() );
 
 		$this->set_pagination_args(
 			array(
@@ -83,6 +92,20 @@ class Log_List_Table extends \WP_List_Table {
 		$hidden                = array();
 		$sortable              = $this->get_sortable_columns();
 		$this->_column_headers = array( $columns, $hidden, $sortable );
+	}
+
+	/**
+	 * @return array{type?: string, severity?: string}
+	 */
+	private function count_args(): array {
+		$args = array();
+		if ( '' !== $this->type_filter ) {
+			$args['type'] = $this->type_filter;
+		}
+		if ( '' !== $this->severity_filter ) {
+			$args['severity'] = $this->severity_filter;
+		}
+		return $args;
 	}
 
 	/**
@@ -106,16 +129,39 @@ class Log_List_Table extends \WP_List_Table {
 	/**
 	 * @param array<string, mixed> $item
 	 */
-	protected function column_type( $item ): string {
-		$key  = (string) ( $item['type'] ?? '' );
-		$defs = Suppression_Manager::definitions();
-		$cats = Suppression_Manager::categories();
+	protected function column_severity( $item ): string {
+		$sev = (string) ( $item['severity'] ?? Log_Store::SEVERITY_INFO );
+		$colors = array(
+			Log_Store::SEVERITY_INFO    => '#646970',
+			Log_Store::SEVERITY_WARNING => '#996800',
+			Log_Store::SEVERITY_ERROR   => '#d63638',
+		);
+		$labels = array(
+			Log_Store::SEVERITY_INFO    => __( 'Info', 'emerge-mail' ),
+			Log_Store::SEVERITY_WARNING => __( 'Warning', 'emerge-mail' ),
+			Log_Store::SEVERITY_ERROR   => __( 'Error', 'emerge-mail' ),
+		);
+		$color = $colors[ $sev ] ?? '#646970';
+		$label = $labels[ $sev ] ?? ucfirst( $sev );
+		return sprintf(
+			'<span style="color:%s;font-weight:500;">%s</span>',
+			esc_attr( $color ),
+			esc_html( $label )
+		);
+	}
 
-		if ( ! isset( $defs[ $key ] ) ) {
+	/**
+	 * @param array<string, mixed> $item
+	 */
+	protected function column_type( $item ): string {
+		$key   = (string) ( $item['type'] ?? '' );
+		$catalog = self::type_catalog();
+
+		if ( ! isset( $catalog[ $key ] ) ) {
 			return esc_html( $key );
 		}
-		$label    = (string) $defs[ $key ]['label'];
-		$category = (string) ( $cats[ $defs[ $key ]['category'] ] ?? '' );
+		$label    = (string) $catalog[ $key ]['label'];
+		$category = (string) $catalog[ $key ]['category_label'];
 
 		return esc_html( $label ) . '<br><small style="color:#646970;">' . esc_html( $category ) . '</small>';
 	}
@@ -143,11 +189,13 @@ class Log_List_Table extends \WP_List_Table {
 	}
 
 	public function no_items(): void {
-		esc_html_e( 'No suppressed notifications yet.', 'emerge-mail' );
+		esc_html_e( 'No events logged yet.', 'emerge-mail' );
 	}
 
 	/**
-	 * Type-filter dropdown above the table.
+	 * Type-filter dropdown above the table. Pulls from both the suppression
+	 * catalog and the send-side catalog so users can scope to bounces,
+	 * provider errors, or any individual type.
 	 *
 	 * @param string $which
 	 */
@@ -155,24 +203,71 @@ class Log_List_Table extends \WP_List_Table {
 		if ( 'top' !== $which ) {
 			return;
 		}
-		$cats = Suppression_Manager::categories();
-		$defs = Suppression_Manager::definitions();
+		$catalog = self::type_catalog();
 		?>
 		<div class="alignleft actions">
+			<label for="emerge-log-severity-filter" class="screen-reader-text">
+				<?php esc_html_e( 'Filter by severity', 'emerge-mail' ); ?>
+			</label>
+			<select name="severity" id="emerge-log-severity-filter">
+				<option value=""><?php esc_html_e( 'All severities', 'emerge-mail' ); ?></option>
+				<?php foreach ( array( Log_Store::SEVERITY_INFO, Log_Store::SEVERITY_WARNING, Log_Store::SEVERITY_ERROR ) as $sev ) : ?>
+					<option value="<?php echo esc_attr( $sev ); ?>" <?php selected( $this->severity_filter, $sev ); ?>>
+						<?php echo esc_html( ucfirst( $sev ) ); ?>
+					</option>
+				<?php endforeach; ?>
+			</select>
+
 			<label for="emerge-log-type-filter" class="screen-reader-text">
 				<?php esc_html_e( 'Filter by type', 'emerge-mail' ); ?>
 			</label>
 			<select name="type" id="emerge-log-type-filter">
 				<option value=""><?php esc_html_e( 'All types', 'emerge-mail' ); ?></option>
-				<?php foreach ( $defs as $key => $def ) : ?>
-					<?php $cat_label = (string) ( $cats[ $def['category'] ] ?? '' ); ?>
+				<option value="suppression." <?php selected( $this->type_filter, 'suppression.' ); ?>>
+					<?php esc_html_e( '— All suppressions', 'emerge-mail' ); ?>
+				</option>
+				<option value="send.error." <?php selected( $this->type_filter, 'send.error.' ); ?>>
+					<?php esc_html_e( '— All send errors', 'emerge-mail' ); ?>
+				</option>
+				<option value="send.bounce." <?php selected( $this->type_filter, 'send.bounce.' ); ?>>
+					<?php esc_html_e( '— All bounces', 'emerge-mail' ); ?>
+				</option>
+				<?php foreach ( $catalog as $key => $row ) : ?>
 					<option value="<?php echo esc_attr( $key ); ?>" <?php selected( $this->type_filter, $key ); ?>>
-						<?php echo esc_html( $cat_label . ' — ' . $def['label'] ); ?>
+						<?php echo esc_html( $row['category_label'] . ' — ' . $row['label'] ); ?>
 					</option>
 				<?php endforeach; ?>
 			</select>
 			<?php submit_button( __( 'Filter', 'emerge-mail' ), '', 'filter_action', false ); ?>
 		</div>
 		<?php
+	}
+
+	/**
+	 * Unified catalog of every known event type: suppressions + send-side.
+	 * Returns rows shaped { label, category_label } keyed by type string.
+	 *
+	 * @return array<string, array{label: string, category_label: string}>
+	 */
+	private static function type_catalog(): array {
+		$catalog = array();
+
+		$supp_cats = Suppression_Manager::categories();
+		foreach ( Suppression_Manager::definitions() as $key => $def ) {
+			$catalog[ $key ] = array(
+				'label'          => (string) $def['label'],
+				'category_label' => (string) ( $supp_cats[ $def['category'] ] ?? '' ),
+			);
+		}
+
+		$send_cats = Send_Event_Types::categories();
+		foreach ( Send_Event_Types::definitions() as $key => $def ) {
+			$catalog[ $key ] = array(
+				'label'          => (string) $def['label'],
+				'category_label' => (string) ( $send_cats[ $def['category'] ] ?? '' ),
+			);
+		}
+
+		return $catalog;
 	}
 }

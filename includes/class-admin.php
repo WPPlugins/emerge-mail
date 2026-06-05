@@ -116,8 +116,8 @@ class Admin {
 		);
 		add_submenu_page(
 			self::PAGE_SLUG,
-			__( 'Suppression Log', 'emerge-mail' ),
-			__( 'Suppression Log', 'emerge-mail' ),
+			__( 'Activity Log', 'emerge-mail' ),
+			__( 'Activity Log', 'emerge-mail' ),
 			'manage_options',
 			self::PAGE_SLUG_LOG,
 			array( $this, 'render_log' )
@@ -282,8 +282,15 @@ class Admin {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
 		}
+		// Limit the notice to WordPress's canonical "needs your attention"
+		// surfaces — the dashboard page. On Emerge Mail's
+		// own pages the failure is already visible inline in the connections
+		// table, so a duplicate banner is redundant. Showing it everywhere
+		// (the previous default) leaked into other plugins' admin screens,
+		// which breaks the boundary that those plugins should be independent
+		// of Emerge Mail.
 		$screen = get_current_screen();
-		if ( $screen && $this->is_emerge_screen( $screen->id ) ) {
+		if ( ! $screen || ! in_array( $screen->id, array( 'dashboard' ), true ) ) {
 			return;
 		}
 
@@ -345,7 +352,7 @@ class Admin {
 			return;
 		}
 		$list_table = new Log_List_Table( $this->log_store );
-		include EMERGE_MAIL_PATH . 'admin/views/suppression-log.php';
+		include EMERGE_MAIL_PATH . 'admin/views/event-log.php';
 	}
 
 	private function is_emerge_screen( string $screen_id ): bool {

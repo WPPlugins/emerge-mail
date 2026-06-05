@@ -33,10 +33,59 @@ class Mailer {
 		$result  = $this->orchestrator->send( $message );
 
 		if ( is_wp_error( $result ) ) {
+			// "No mailbox configured" — graceful fallback for installs
+			// that haven't authorized a connection yet. Skip the error_log
+			// too so the pre-OAuth setup phase doesn't spam the debug log.
+			if ( 'emerge_no_connections' === $result->get_error_code() ) {
+				return $return;
+			}
+
 			if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
 				error_log( '[emerge-mail] ' . $result->get_error_message() ); // phpcs:ignore
 			}
-			return $return;
+
+			// Decide whether falling back to WordPress's default mail
+			// delivery could rescue this send. The classification splits
+			// failures into two camps:
+			//
+			//   - Transport errors (`send.error.*`): provider quota
+			//     exceeded, auth expired, provider 5xx, network blip.
+			//     These aren't about the recipient — a different transport
+			//     (host SMTP, another wp_mail filter further down the
+			//     chain) may succeed. Fall back.
+			//
+			//   - Recipient-side bounces (`send.bounce.*`): invalid
+			//     address, mailbox full, user unknown. No transport will
+			//     fix them. Return false so callers (Emerge Campaigns,
+			//     contact-form plugins, etc.) can record the failure.
+			[ $type ] = ( new Pro\Bounce_Classifier() )->classify( $result );
+			$is_bounce = str_starts_with( $type, 'send.bounce.' );
+
+			/**
+			 * Filters whether to fall back to WordPress's default mail
+			 * delivery after a confirmed Emerge Mail failure.
+			 *
+			 * Classifier-driven default:
+			 *  - `true`  for transport errors  (`send.error.*`)
+			 *  - `false` for recipient bounces (`send.bounce.*`)
+			 *
+			 * Set to `true` unconditionally to restore the pre-1.1.0
+			 * always-fall-back behavior. Set to `false` unconditionally
+			 * to disable the fallback chain entirely.
+			 *
+			 * @param bool                 $fallback Default based on classification.
+			 * @param \WP_Error            $result   The send failure from the orchestrator.
+			 * @param string               $type     Classified event type
+			 *                                       (`send.error.*` or `send.bounce.*`).
+			 * @param array<string, mixed> $atts     Original `wp_mail()` arguments.
+			 */
+			$fallback = (bool) apply_filters( 'emerge_mail_fallback_on_failure', ! $is_bounce, $result, $type, $atts );
+
+			if ( $fallback ) {
+				return $return;
+			}
+
+			return false;
 		}
 
 		return true;

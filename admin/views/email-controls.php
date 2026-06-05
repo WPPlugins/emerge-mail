@@ -19,7 +19,7 @@ foreach ( $emerge_definitions as $emerge_key => $emerge_def ) {
 	<p class="description">
 		<?php
 		esc_html_e(
-			'Suppress WordPress notifications sent to you as the site admin or post editor. Each checkbox you tick stops that notification from being sent and records it in the Suppression Log instead. End-user notifications such as password resets are not listed here — users need those.',
+			'Suppress WordPress notifications sent to you as the site admin or post editor. Each checkbox you tick stops that notification from being sent and records it in the Activity Log instead. End-user notifications such as password resets are not listed here — users need those.',
 			'emerge-mail'
 		);
 		?>
@@ -62,7 +62,7 @@ foreach ( $emerge_definitions as $emerge_key => $emerge_def ) {
 	<p class="description">
 		<?php
 		/* translators: %s: link to suppression log */
-		$emerge_retention_text = __( 'Suppressed notifications are kept in the <a href="%s">Suppression Log</a> for 30 days.', 'emerge-mail' );
+		$emerge_retention_text = __( 'Suppressed notifications are kept in the <a href="%s">Activity Log</a> for 30 days.', 'emerge-mail' );
 		printf(
 			wp_kses(
 				$emerge_retention_text,

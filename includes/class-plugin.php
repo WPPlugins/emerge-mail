@@ -36,10 +36,15 @@ final class Plugin {
 		require_once EMERGE_MAIL_PATH . 'includes/class-orchestrator.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-mailer.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-token-scheduler.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-event.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-log-store.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-send-event-types.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-suppression-manager.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-log-list-table.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-admin.php';
+		require_once EMERGE_MAIL_PATH . 'includes/Pro/class-pro-gate.php';
+		require_once EMERGE_MAIL_PATH . 'includes/Pro/class-bounce-classifier.php';
+		require_once EMERGE_MAIL_PATH . 'includes/Pro/class-send-error-logger.php';
 	}
 
 	public function boot(): void {
@@ -57,6 +62,10 @@ final class Plugin {
 		( new Suppression_Manager( $settings, $log_store ) )->register();
 		( new Admin( $settings, $connections, $oauth, $orchestrator, $log_store ) )->register();
 
+		if ( Pro\Pro_Gate::is_enabled() ) {
+			( new Pro\Send_Error_Logger( $log_store, new Pro\Bounce_Classifier() ) )->register();
+		}
+
 		add_action( Log_Store::HOOK_PRUNE, array( $log_store, 'prune' ) );
 
 		$this->maybe_run_migrations();
@@ -67,7 +76,40 @@ final class Plugin {
 		$stored = (string) get_option( Settings::OPTION_DB_VERSION, '0' );
 		if ( version_compare( $stored, EMERGE_MAIL_VERSION, '<' ) ) {
 			Log_Store::create_table();
+
+			// 1.0.0 → 1.1.0: suppression type strings moved into the new
+			// `suppression.*` namespace. Rewrite the user's stored
+			// suppression option so their settings survive the rename.
+			if ( version_compare( $stored, '1.1.0', '<' ) ) {
+				$this->migrate_suppressions_option();
+			}
+
 			update_option( Settings::OPTION_DB_VERSION, EMERGE_MAIL_VERSION, false );
+		}
+	}
+
+	/**
+	 * Maps the stored suppression option from pre-1.1.0 type keys
+	 * (`comments.*`, `updates.*`, `user_account.*`, `new_user.*`) into the
+	 * new `suppression.*` namespace. Idempotent — values that already use
+	 * the new prefix pass through unchanged.
+	 */
+	private function migrate_suppressions_option(): void {
+		$current = get_option( Settings::OPTION_SUPPRESSIONS, array() );
+		if ( ! is_array( $current ) || empty( $current ) ) {
+			return;
+		}
+		$map = Suppression_Manager::legacy_type_map();
+		$migrated = array();
+		foreach ( $current as $value ) {
+			if ( ! is_string( $value ) ) {
+				continue;
+			}
+			$migrated[] = $map[ $value ] ?? $value;
+		}
+		$migrated = array_values( array_unique( $migrated ) );
+		if ( $migrated !== $current ) {
+			update_option( Settings::OPTION_SUPPRESSIONS, $migrated, false );
 		}
 	}
 
