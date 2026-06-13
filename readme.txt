@@ -4,7 +4,7 @@ Tags: gmail, oauth, smtp, transactional-email, notifications
 Requires at least: 6.0
 Tested up to: 7.0
 Requires PHP: 8.1
-Stable tag: 1.1.0
+Stable tag: 1.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -171,6 +171,12 @@ To deliver mail, Emerge Mail communicates with three external services. By insta
 6. Site-wide admin notice surfaced when a connection has failed recently.
 
 == Changelog ==
+
+= 1.2.0 =
+* New: Status column on the connections list. Surfaces "Active", "Cooldown (Xm)" (connection currently skipped by the orchestrator after a recent error), and "Expired" (token refresh failed) so the failover-eligibility of each mailbox is visible at a glance.
+* New: Reconnect action on expired connections. One click re-runs the OAuth flow for the same provider and upserts tokens in place, putting the mailbox back into the failover pool without re-adding it from scratch.
+* Fix: connections settings form failed with "The link you followed has expired" on sites that also had Emerge Campaigns installed. Both plugins were registering admin_init handlers that triggered on any POST containing `emerge_save_settings`, so one plugin's nonce check would short-circuit the other's form submit. Both plugins' admin handlers are now scoped to their own admin pages.
+* Changed: all form-submit triggers and nonce actions renamed from the generic `emerge_*` prefix to `emerge_mail_*`. Specifically: `emerge_save_settings` → `emerge_mail_save_settings`, `emerge_save_email_controls` → `emerge_mail_save_email_controls`, `emerge_disconnect` → `emerge_mail_disconnect`, `emerge_test_send` → `emerge_mail_test_send`, and the matching nonce action strings. Two-plugin sites no longer share any handler-trigger key names with Emerge Campaigns.
 
 = 1.1.0 =
 * New: "Other admin notices" catch-all in Email Controls. When enabled, suppresses any email sent solely to the Administration Email Address that isn't already covered by a specific filter (WooCommerce order notifications, security alerts, backup reports, etc.). Use the `emerge_mail_suppress_other_admin` filter to whitelist specific messages.

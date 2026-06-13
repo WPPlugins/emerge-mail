@@ -96,7 +96,7 @@ class Admin {
 			self::PAGE_SLUG,
 			array( $this, 'render_page' ),
 			'dashicons-email-alt',
-			65
+			85.1
 		);
 		add_submenu_page(
 			self::PAGE_SLUG,
@@ -128,9 +128,14 @@ class Admin {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
 		}
+		// Scope to our own admin pages so we don't fire on POSTs/GETs from
+		// unrelated plugin admin screens.
+		if ( ! isset( $_GET['page'] ) || ! str_starts_with( (string) wp_unslash( $_GET['page'] ), 'emerge-mail' ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			return;
+		}
 
-		if ( isset( $_POST['emerge_save_settings'] ) ) {
-			check_admin_referer( 'emerge_settings' );
+		if ( isset( $_POST['emerge_mail_save_settings'] ) ) {
+			check_admin_referer( 'emerge_mail_settings' );
 
 			$primary_id = isset( $_POST['emerge_primary_id'] )
 				? sanitize_text_field( wp_unslash( $_POST['emerge_primary_id'] ) )
@@ -165,17 +170,17 @@ class Admin {
 			exit;
 		}
 
-		if ( isset( $_GET['emerge_disconnect'] ) ) { // phpcs:ignore
-			$id = sanitize_text_field( wp_unslash( $_GET['emerge_disconnect'] ) );
-			check_admin_referer( 'emerge_disconnect_' . $id );
+		if ( isset( $_GET['emerge_mail_disconnect'] ) ) { // phpcs:ignore
+			$id = sanitize_text_field( wp_unslash( $_GET['emerge_mail_disconnect'] ) );
+			check_admin_referer( 'emerge_mail_disconnect_' . $id );
 			$this->connections->delete( $id );
 			set_transient( 'emerge_admin_success', __( 'Connection removed.', 'emerge-mail' ), 30 );
 			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
 			exit;
 		}
 
-		if ( isset( $_POST['emerge_save_email_controls'] ) ) {
-			check_admin_referer( 'emerge_email_controls' );
+		if ( isset( $_POST['emerge_mail_save_email_controls'] ) ) {
+			check_admin_referer( 'emerge_mail_email_controls' );
 			$raw = isset( $_POST['emerge_suppress'] ) && is_array( $_POST['emerge_suppress'] )
 				? array_map( 'strval', wp_unslash( $_POST['emerge_suppress'] ) ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validated against allowlist in Settings::update().
 				: array();
@@ -220,9 +225,9 @@ class Admin {
 			}
 		}
 
-		if ( isset( $_GET['emerge_test_send'] ) ) { // phpcs:ignore
-			$id = sanitize_text_field( wp_unslash( $_GET['emerge_test_send'] ) );
-			check_admin_referer( 'emerge_test_send_' . $id );
+		if ( isset( $_GET['emerge_mail_test_send'] ) ) { // phpcs:ignore
+			$id = sanitize_text_field( wp_unslash( $_GET['emerge_mail_test_send'] ) );
+			check_admin_referer( 'emerge_mail_test_send_' . $id );
 
 			$to     = sanitize_email( (string) get_option( 'admin_email' ) );
 			$result = '' !== $to

@@ -53,6 +53,12 @@ $emerge_trash_icon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none
 	. '<line x1="14" y1="11" x2="14" y2="17"/>'
 	. '</svg>';
 
+$emerge_reconnect_icon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
+	. '<polyline points="23 4 23 10 17 10"/>'
+	. '<polyline points="1 20 1 14 7 14"/>'
+	. '<path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>'
+	. '</svg>';
+
 $emerge_allowed_svg = array(
 	'svg'      => array( 'width' => true, 'height' => true, 'viewbox' => true, 'xmlns' => true, 'fill' => true, 'stroke' => true, 'stroke-width' => true, 'stroke-linecap' => true, 'stroke-linejoin' => true, 'aria-hidden' => true, 'focusable' => true ),
 	'path'     => array( 'fill' => true, 'd' => true ),
@@ -85,7 +91,7 @@ $emerge_allowed_svg = array(
 	</p>
 
 	<form method="post">
-		<?php wp_nonce_field( 'emerge_settings' ); ?>
+		<?php wp_nonce_field( 'emerge_mail_settings' ); ?>
 
 		<?php if ( $emerge_has_connections ) : ?>
 			<h2><?php esc_html_e( 'Connections', 'emerge-mail' ); ?></h2>
@@ -95,6 +101,7 @@ $emerge_allowed_svg = array(
 						<th><?php esc_html_e( 'Active', 'emerge-mail' ); ?></th>
 						<th><?php esc_html_e( 'Provider', 'emerge-mail' ); ?></th>
 						<th><?php esc_html_e( 'Email', 'emerge-mail' ); ?></th>
+						<th><?php esc_html_e( 'Status', 'emerge-mail' ); ?></th>
 						<th><?php esc_html_e( 'From email', 'emerge-mail' ); ?></th>
 						<th><?php esc_html_e( 'Last error', 'emerge-mail' ); ?></th>
 						<th></th>
@@ -123,6 +130,37 @@ $emerge_allowed_svg = array(
 							</td>
 							<td><?php echo esc_html( (string) ( $emerge_conn['provider'] ?? '' ) ); ?></td>
 							<td><?php echo esc_html( (string) ( $emerge_conn['email'] ?? '' ) ); ?></td>
+							<td>
+								<?php
+								$emerge_eff = \Emerge_Mail\Connection_Store::effective_status( $emerge_conn );
+								if ( 'active' === $emerge_eff ) {
+									echo '<span style="color:#1a7f37;font-weight:600;">' . esc_html__( 'Active', 'emerge-mail' ) . '</span>';
+								} elseif ( 'cooldown' === $emerge_eff ) {
+									$emerge_cd_total     = (int) apply_filters( 'emerge_mail_connection_cooldown_seconds', \Emerge_Mail\Orchestrator::COOLDOWN_AFTER_ERROR );
+									$emerge_cd_remaining = max( 0, $emerge_cd_total - ( time() - (int) ( $emerge_conn['last_error_at'] ?? 0 ) ) );
+									$emerge_cd_minutes   = max( 1, (int) ceil( $emerge_cd_remaining / 60 ) );
+									printf(
+										'<span style="color:#996600;font-weight:600;" title="%s">%s</span>',
+										esc_attr__( 'Skipped by the orchestrator until the cooldown expires.', 'emerge-mail' ),
+										esc_html(
+											sprintf(
+												/* translators: %d: minutes remaining in cooldown */
+												_n( 'Cooldown (%dm)', 'Cooldown (%dm)', $emerge_cd_minutes, 'emerge-mail' ),
+												$emerge_cd_minutes
+											)
+										)
+									);
+								} elseif ( 'expired' === $emerge_eff ) {
+									printf(
+										'<span style="color:#b32d2e;font-weight:600;" title="%s">%s</span>',
+										esc_attr__( 'Token refresh failed. Reconnect to put this mailbox back in the failover pool.', 'emerge-mail' ),
+										esc_html__( 'Expired', 'emerge-mail' )
+									);
+								} else {
+									echo esc_html( $emerge_eff );
+								}
+								?>
+							</td>
 							<td>
 								<input type="email"
 									name="emerge_from_email[<?php echo esc_attr( $emerge_conn_id ); ?>]"
@@ -156,8 +194,19 @@ $emerge_allowed_svg = array(
 								<?php endif; ?>
 							</td>
 							<td style="white-space: nowrap;">
+								<?php if ( 'expired' === ( $emerge_conn['status'] ?? '' ) ) : ?>
+									<?php
+									$emerge_reconnect_url = ( 'gmail' === ( $emerge_conn['provider'] ?? '' ) ) ? $gmail_url : $ms_url;
+									?>
+									<a class="button button-small emerge-icon-button"
+										href="<?php echo esc_url( $emerge_reconnect_url ); ?>"
+										title="<?php esc_attr_e( 'Reconnect (sign in to the same mailbox to refresh tokens)', 'emerge-mail' ); ?>"
+										aria-label="<?php esc_attr_e( 'Reconnect', 'emerge-mail' ); ?>">
+										<?php echo wp_kses( $emerge_reconnect_icon, $emerge_allowed_svg ); ?>
+									</a>
+								<?php endif; ?>
 								<a class="button button-small emerge-icon-button"
-									href="<?php echo esc_url( wp_nonce_url( add_query_arg( 'emerge_test_send', $emerge_conn_id, menu_page_url( 'emerge-mail', false ) ), 'emerge_test_send_' . $emerge_conn_id ) ); ?>"
+									href="<?php echo esc_url( wp_nonce_url( add_query_arg( 'emerge_mail_test_send', $emerge_conn_id, menu_page_url( 'emerge-mail', false ) ), 'emerge_mail_test_send_' . $emerge_conn_id ) ); ?>"
 									title="<?php esc_attr_e( 'Send test', 'emerge-mail' ); ?>"
 									aria-label="<?php esc_attr_e( 'Send test', 'emerge-mail' ); ?>">
 									<?php echo wp_kses( $emerge_send_icon, $emerge_allowed_svg ); ?>
@@ -167,7 +216,7 @@ $emerge_allowed_svg = array(
 								$emerge_disconnect_msg = sprintf( __( 'Disconnect %s? Stored tokens will be deleted.', 'emerge-mail' ), (string) ( $emerge_conn['email'] ?? '' ) );
 								?>
 								<a class="button button-small emerge-icon-button"
-									href="<?php echo esc_url( wp_nonce_url( add_query_arg( 'emerge_disconnect', $emerge_conn_id, menu_page_url( 'emerge-mail', false ) ), 'emerge_disconnect_' . $emerge_conn_id ) ); ?>"
+									href="<?php echo esc_url( wp_nonce_url( add_query_arg( 'emerge_mail_disconnect', $emerge_conn_id, menu_page_url( 'emerge-mail', false ) ), 'emerge_mail_disconnect_' . $emerge_conn_id ) ); ?>"
 									title="<?php esc_attr_e( 'Disconnect', 'emerge-mail' ); ?>"
 									aria-label="<?php esc_attr_e( 'Disconnect', 'emerge-mail' ); ?>"
 									data-emerge-confirm="<?php echo esc_attr( $emerge_disconnect_msg ); ?>">
@@ -248,6 +297,6 @@ $emerge_allowed_svg = array(
 				</tr>
 			</tbody>
 		</table>
-		<?php submit_button( __( 'Save settings', 'emerge-mail' ), 'primary', 'emerge_save_settings' ); ?>
+		<?php submit_button( __( 'Save settings', 'emerge-mail' ), 'primary', 'emerge_mail_save_settings' ); ?>
 	</form>
 </div>

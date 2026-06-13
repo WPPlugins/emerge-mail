@@ -26,7 +26,7 @@ foreach ( $emerge_definitions as $emerge_key => $emerge_def ) {
 	</p>
 
 	<form method="post">
-		<?php wp_nonce_field( 'emerge_email_controls' ); ?>
+		<?php wp_nonce_field( 'emerge_mail_email_controls' ); ?>
 
 		<?php foreach ( $emerge_categories as $emerge_cat_key => $emerge_cat_label ) : ?>
 			<?php if ( empty( $emerge_grouped[ $emerge_cat_key ] ) ) { continue; } ?>
@@ -56,7 +56,7 @@ foreach ( $emerge_definitions as $emerge_key => $emerge_def ) {
 			</table>
 		<?php endforeach; ?>
 
-		<?php submit_button( __( 'Save changes', 'emerge-mail' ), 'primary', 'emerge_save_email_controls' ); ?>
+		<?php submit_button( __( 'Save changes', 'emerge-mail' ), 'primary', 'emerge_mail_save_email_controls' ); ?>
 	</form>
 
 	<p class="description">

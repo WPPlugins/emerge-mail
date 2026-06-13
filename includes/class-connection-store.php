@@ -307,6 +307,37 @@ class Connection_Store {
 		}
 	}
 
+	/**
+	 * Compute the user-facing status for a connection. Folds the
+	 * orchestrator's 10-minute post-failure cooldown into the visible state
+	 * so the connections UI can show why a send was routed elsewhere.
+	 *
+	 *  - `expired`  — token refresh failed and the connection is parked.
+	 *                 Needs manual re-auth to re-enter the failover pool.
+	 *  - `cooldown` — connection is `active` in storage but inside the
+	 *                 post-error cooldown window; orchestrator is skipping it.
+	 *  - `active`   — eligible for sending right now.
+	 *  - anything else — pass through the stored value.
+	 *
+	 * @param array<string, mixed> $connection
+	 */
+	public static function effective_status( array $connection ): string {
+		$stored = (string) ( $connection['status'] ?? '' );
+		if ( 'active' !== $stored ) {
+			return '' === $stored ? 'unknown' : $stored;
+		}
+		$err_at  = (int) ( $connection['last_error_at'] ?? 0 );
+		$err_msg = (string) ( $connection['last_error'] ?? '' );
+		if ( $err_at <= 0 || '' === $err_msg ) {
+			return 'active';
+		}
+		$cooldown = (int) apply_filters( 'emerge_mail_connection_cooldown_seconds', Orchestrator::COOLDOWN_AFTER_ERROR );
+		if ( ( time() - $err_at ) < $cooldown ) {
+			return 'cooldown';
+		}
+		return 'active';
+	}
+
 	public function set_status( string $id, string $status ): void {
 		$connections = $this->all();
 		foreach ( $connections as $ix => $conn ) {
