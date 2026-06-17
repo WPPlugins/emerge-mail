@@ -16,11 +16,14 @@ delete_option( 'emerge_db_version' );
 delete_option( 'emerge_encryption_key' );
 delete_option( 'emerge_connections_enc' );
 delete_option( 'emerge_rr_cursor' );
+delete_option( 'emerge_usage_counters' );
+delete_option( 'emerge_usage_last_sent_at' );
 
 delete_transient( 'emerge_mail_bulk_state' );
 
 wp_clear_scheduled_hook( 'emerge_maintain_tokens' );
 wp_clear_scheduled_hook( 'emerge_mail_prune_event_log' );
+wp_clear_scheduled_hook( 'emerge_usage_report' );
 // Legacy hook (renamed in 1.1.0); clear in case an older WP-Cron entry still
 // exists on a site that upgraded then uninstalled without ever booting 1.1.0.
 wp_clear_scheduled_hook( 'emerge_prune_suppression_log' );
@@ -28,6 +31,7 @@ wp_clear_scheduled_hook( 'emerge_prune_suppression_log' );
 if ( function_exists( 'as_unschedule_all_actions' ) ) {
 	as_unschedule_all_actions( 'emerge_maintain_tokens', array(), 'emerge-mail' );
 	as_unschedule_all_actions( 'emerge_mail_prune_event_log', array(), 'emerge-mail' );
+	as_unschedule_all_actions( 'emerge_usage_report', array(), 'emerge-mail' );
 	as_unschedule_all_actions( 'emerge_prune_suppression_log', array(), 'emerge-mail' );
 }
 

@@ -43,11 +43,22 @@ class Bounce_Classifier {
 		}
 
 		// Hard bounces — recipient-side rejection of the address itself.
+		// Patterns include SMTP RFC 5321 5.1.x reply codes plus the natural-
+		// language phrasings used by Gmail, Microsoft Graph, SendGrid,
+		// Mailgun, Brevo, and Amazon SES (`MessageRejected` / "Email address
+		// is not verified" for sender-side bounces in sandbox accounts).
 		if ( $this->matches_any( $msg, array(
 			'/invalid.+(to|recipient).+header/i',
 			'/malformed.+address/i',
 			'/invalid email address/i',
 			'/recipient address rejected/i',
+			'/does not contain a valid address/i',  // SendGrid
+			'/not a valid address/i',                // Mailgun
+			'/email address is not verified/i',      // SES sandbox
+			'/MessageRejected/',                     // SES
+			'/Sandbox subdomains are for test/i',    // Mailgun free tier — invalid recipient unless allowlisted
+			'/\b550[ -]5\.1\.[1-3]\b/',              // SMTP: address invalid / user unknown
+			'/\b553\b/',                             // SMTP: requested action not taken — mailbox name not allowed
 		) ) ) {
 			$type = Send_Event_Types::BOUNCE_HARD_INVALID_RECIPIENT;
 			return array( $type, Send_Event_Types::severity_for( $type ) );
@@ -58,6 +69,7 @@ class Bounce_Classifier {
 			'/no such (user|mailbox|recipient)/i',
 			'/account.+does not exist/i',
 			'/mailbox unavailable/i',
+			'/\b550[ -]5\.1\.0\b/',                  // SMTP: addressing error / user unknown
 		) ) ) {
 			$type = Send_Event_Types::BOUNCE_HARD_USER_UNKNOWN;
 			return array( $type, Send_Event_Types::severity_for( $type ) );
@@ -68,30 +80,45 @@ class Bounce_Classifier {
 			'/mailbox.+full/i',
 			'/quota.+exceeded.+recipient/i',
 			'/over quota/i',
+			'/\b552[ -]5\.2\.2\b/',                  // SMTP: storage exceeded
+			'/insufficient (system )?storage/i',
 		) ) ) {
 			$type = Send_Event_Types::BOUNCE_SOFT_MAILBOX_FULL;
 			return array( $type, Send_Event_Types::severity_for( $type ) );
 		}
 
-		// Sender-side: quota / rate limit (the Gmail "daily user sending
-		// quota exceeded" case is by far the most common production error).
+		// Sender-side: quota / rate limit. The Gmail "daily user sending
+		// quota exceeded" case is by far the most common production error;
+		// SES surfaces this as `DailyQuotaExceeded` / `Throttling`, Brevo
+		// as `credits_exhausted` / `rate_limit_reached`, Mailgun as the
+		// free-tier sandbox warning.
 		if ( $this->matches_any( $msg, array(
 			'/quota.*exceeded/i',
 			'/rate ?limit/i',
 			'/daily.+(limit|quota)/i',
 			'/too many requests/i',
 			'/429/',
+			'/DailyQuotaExceeded/',                  // SES
+			'/Throttling(Exception)?/i',             // SES
+			'/credits?_exhausted/i',                 // Brevo
+			'/rate_limit_reached/i',                 // Brevo
+			'/Maximum credits exceeded/i',           // SendGrid
+			'/Free accounts are for test purposes/i',// Mailgun
 		) ) ) {
 			$type = Send_Event_Types::ERR_QUOTA_EXCEEDED;
 			return array( $type, Send_Event_Types::severity_for( $type ) );
 		}
 
-		// Provider 5xx / outage.
+		// Provider 5xx / outage. Includes the SES `AccountSendingPaused`
+		// state (provider-side, not a real outage but functionally the
+		// same — the connection can't send until the operator acts).
 		if ( $this->matches_any( $msg, array(
 			'/5\d\d/',
 			'/service unavailable/i',
 			'/internal (server )?error/i',
 			'/temporarily unavailable/i',
+			'/AccountSendingPaused/',                // SES
+			'/\b421\b/',                             // SMTP: service not available, closing channel
 		) ) ) {
 			$type = Send_Event_Types::ERR_PROVIDER_UNAVAILABLE;
 			return array( $type, Send_Event_Types::severity_for( $type ) );

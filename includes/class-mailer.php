@@ -85,6 +85,42 @@ class Mailer {
 				return $return;
 			}
 
+			/**
+			 * Fires immediately before Emerge Mail short-circuits wp_mail()
+			 * with `false` for a confirmed send failure that we've decided
+			 * not to fall back from. Lets downstream callers (Emerge
+			 * Campaigns' dead-end auto-pause, transactional dispatchers,
+			 * logging integrations) read the classification *that produced
+			 * the false return* without having to re-derive it.
+			 *
+			 * One-shot: only fires when this filter is the one that returns
+			 * false. If a later `pre_wp_mail` filter or PHPMailer itself
+			 * causes wp_mail() to return false, this action does not fire.
+			 *
+			 * Recommended pattern: install a per-send listener around the
+			 * wp_mail() call, capture the classification into a local
+			 * variable, remove the listener. Don't keep a permanent
+			 * subscriber that relies on global state.
+			 *
+			 * @param array<string, mixed> $atts      Original wp_mail() arguments
+			 *                                       (`to`, `subject`, `message`,
+			 *                                       `headers`, `attachments`).
+			 * @param string               $type      Classified event type from
+			 *                                       Send_Event_Types — either
+			 *                                       `send.bounce.*` (recipient-side,
+			 *                                       no transport will fix) or
+			 *                                       `send.error.*` (transport-side,
+			 *                                       could succeed elsewhere but
+			 *                                       fallback was disabled by filter).
+			 * @param bool                 $is_bounce True for `send.bounce.*` types.
+			 *                                       Convenience flag — derived from
+			 *                                       `$type` but exposed so callers
+			 *                                       don't have to re-parse.
+			 * @param \WP_Error            $result    Original error from the
+			 *                                       orchestrator.
+			 */
+			do_action( 'emerge_mail_pre_wp_mail_failure', $atts, $type, $is_bounce, $result );
+
 			return false;
 		}
 

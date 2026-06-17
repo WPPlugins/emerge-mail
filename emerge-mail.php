@@ -2,8 +2,8 @@
 /**
  * Plugin Name:       Emerge Mail
  * Plugin URI:        https://emerge.redigit.net/
- * Description:       Self-contained OAuth-native mail for WordPress with direct Gmail and Outlook API delivery.
- * Version:           1.2.0
+ * Description:       Route wp_mail through Gmail, Microsoft, SendGrid, Mailgun, Amazon SES, Brevo, or any SMTP server. OAuth or bring-your-own-key, with multi-mailbox failover.
+ * Version:           1.3.0
  * Requires at least: 6.0
  * Requires PHP:      8.1
  * Author:            Redigit
@@ -14,7 +14,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'EMERGE_MAIL_VERSION', '1.2.0' );
+define( 'EMERGE_MAIL_VERSION', '1.3.0' );
 define( 'EMERGE_MAIL_FILE', __FILE__ );
 define( 'EMERGE_MAIL_PATH', plugin_dir_path( __FILE__ ) );
 define( 'EMERGE_MAIL_URL', plugin_dir_url( __FILE__ ) );

@@ -153,6 +153,15 @@ class Admin {
 				$this->connections->set_from_emails( $from_emails );
 			}
 
+			if ( isset( $_POST['emerge_label'] ) && is_array( $_POST['emerge_label'] ) ) {
+				$label_raw = map_deep( wp_unslash( $_POST['emerge_label'] ), 'sanitize_text_field' );
+				$labels    = array();
+				foreach ( (array) $label_raw as $id => $val ) {
+					$labels[ sanitize_text_field( (string) $id ) ] = (string) $val;
+				}
+				$this->connections->set_labels( $labels );
+			}
+
 			$from_name = isset( $_POST['emerge_from_name'] )
 				? sanitize_text_field( wp_unslash( $_POST['emerge_from_name'] ) )
 				: '';
@@ -177,6 +186,12 @@ class Admin {
 			set_transient( 'emerge_admin_success', __( 'Connection removed.', 'emerge-mail' ), 30 );
 			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
 			exit;
+		}
+
+		if ( isset( $_POST['emerge_mail_connect_api_key'] ) ) {
+			check_admin_referer( 'emerge_mail_connect_api_key' );
+			$this->handle_connect_api_key();
+			// handle_connect_api_key() always exits via redirect.
 		}
 
 		if ( isset( $_POST['emerge_mail_save_email_controls'] ) ) {
@@ -279,6 +294,183 @@ class Admin {
 	}
 
 	/**
+	 * Handle a "Connect" form submission for any of the API-key providers.
+	 * Pulls the provider id from $_POST, sanitizes each credential field
+	 * according to its shape, then runs the provider's `validate()` against
+	 * the supplied credentials before persisting. A failed validation
+	 * surfaces the provider's own error message inline and leaves the
+	 * connection unsaved — same UX as a rejected OAuth flow.
+	 *
+	 * Always exits via wp_safe_redirect; never returns.
+	 */
+	private function handle_connect_api_key(): void {
+		$provider = isset( $_POST['provider'] )
+			? sanitize_key( wp_unslash( (string) $_POST['provider'] ) )
+			: '';
+		if ( ! \Emerge_Mail\Providers\Provider_Factory::is_api_key_provider( $provider ) ) {
+			set_transient( 'emerge_admin_error', __( 'Unknown provider.', 'emerge-mail' ), 30 );
+			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
+			exit;
+		}
+
+		// Honor the `emerge_mail_available_providers` filter. A provider
+		// hidden from the connect UI must also be rejected here, otherwise
+		// a hand-crafted POST could bypass the policy.
+		if ( ! \Emerge_Mail\Providers\Provider_Factory::is_available( $provider ) ) {
+			set_transient( 'emerge_admin_error', __( 'That provider is not available on this site.', 'emerge-mail' ), 30 );
+			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
+			exit;
+		}
+
+		$label = isset( $_POST['label'] )
+			? sanitize_text_field( wp_unslash( (string) $_POST['label'] ) )
+			: '';
+
+		$from_email = isset( $_POST['from_email'] )
+			? sanitize_email( wp_unslash( (string) $_POST['from_email'] ) )
+			: '';
+		if ( '' === $from_email ) {
+			set_transient( 'emerge_admin_error', __( 'Please enter a valid From email address.', 'emerge-mail' ), 30 );
+			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
+			exit;
+		}
+
+		$credentials = $this->collect_credentials_from_post( $provider );
+		if ( is_wp_error( $credentials ) ) {
+			set_transient( 'emerge_admin_error', $credentials->get_error_message(), 30 );
+			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
+			exit;
+		}
+
+		// Validate by calling the provider against a probe connection
+		// before we persist anything. Bad credentials never make it into
+		// the encrypted store.
+		$factory = new \Emerge_Mail\Providers\Provider_Factory( $this->settings, $this->oauth );
+		$probe   = $factory->make( $provider );
+		if ( null === $probe ) {
+			set_transient( 'emerge_admin_error', __( 'Provider not available.', 'emerge-mail' ), 30 );
+			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
+			exit;
+		}
+
+		$probe_connection = array(
+			'id'          => 'probe',
+			'provider'    => $provider,
+			'email'       => $from_email,
+			'credentials' => $credentials,
+		);
+		$result = $probe->validate( $probe_connection );
+		if ( is_wp_error( $result ) ) {
+			set_transient(
+				'emerge_admin_error',
+				sprintf(
+					/* translators: %s: provider-specific validation error */
+					__( 'Could not verify connection: %s', 'emerge-mail' ),
+					$result->get_error_message()
+				),
+				30
+			);
+			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
+			exit;
+		}
+
+		$this->connections->upsert_api_key_connection(
+			array(
+				'provider'    => $provider,
+				'email'       => $from_email,
+				'credentials' => $credentials,
+				'from_email'  => $from_email,
+				'label'       => $label,
+			)
+		);
+
+		set_transient(
+			'emerge_admin_success',
+			sprintf(
+				/* translators: %s: provider display name (e.g. SendGrid) */
+				__( '%s connection added.', 'emerge-mail' ),
+				\Emerge_Mail\Providers\Provider_Factory::display_name( $provider )
+			),
+			30
+		);
+		wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
+		exit;
+	}
+
+	/**
+	 * Read and sanitize per-provider credential fields off $_POST. Returns
+	 * an array shaped exactly as the provider classes expect to read it
+	 * back via `credentials()`, or a WP_Error describing the first missing
+	 * field. Nonce already verified by the caller.
+	 *
+	 * @return array<string, string>|\WP_Error
+	 */
+	private function collect_credentials_from_post( string $provider ) {
+		// All field reads use wp_unslash + sanitize_text_field; the
+		// provider-specific shape constraints (e.g. host is a domain,
+		// port is an int 1-65535) are enforced inline below.
+		$post = wp_unslash( $_POST ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce verified in caller.
+
+		switch ( $provider ) {
+			case 'sendgrid':
+			case 'brevo':
+				$key = isset( $post['api_key'] ) ? sanitize_text_field( (string) $post['api_key'] ) : '';
+				if ( '' === $key ) {
+					return new \WP_Error( 'emerge_missing_field', __( 'API key is required.', 'emerge-mail' ) );
+				}
+				return array( 'api_key' => $key );
+
+			case 'mailgun':
+				$key    = isset( $post['api_key'] ) ? sanitize_text_field( (string) $post['api_key'] ) : '';
+				$domain = isset( $post['domain'] ) ? sanitize_text_field( (string) $post['domain'] ) : '';
+				$region = isset( $post['region'] ) ? sanitize_key( (string) $post['region'] ) : 'us';
+				if ( '' === $key || '' === $domain ) {
+					return new \WP_Error( 'emerge_missing_field', __( 'Mailgun API key and domain are required.', 'emerge-mail' ) );
+				}
+				return array(
+					'api_key' => $key,
+					'domain'  => $domain,
+					'region'  => in_array( $region, array( 'us', 'eu' ), true ) ? $region : 'us',
+				);
+
+			case 'ses':
+				$ak     = isset( $post['access_key_id'] ) ? sanitize_text_field( (string) $post['access_key_id'] ) : '';
+				$sk     = isset( $post['secret_access_key'] ) ? sanitize_text_field( (string) $post['secret_access_key'] ) : '';
+				$region = isset( $post['region'] ) ? sanitize_text_field( (string) $post['region'] ) : '';
+				if ( '' === $ak || '' === $sk || '' === $region ) {
+					return new \WP_Error( 'emerge_missing_field', __( 'Access key, secret, and region are all required.', 'emerge-mail' ) );
+				}
+				return array(
+					'access_key_id'     => $ak,
+					'secret_access_key' => $sk,
+					'region'            => $region,
+				);
+
+			case 'smtp':
+				$host       = isset( $post['host'] ) ? sanitize_text_field( (string) $post['host'] ) : '';
+				$port       = isset( $post['port'] ) ? (int) $post['port'] : 0;
+				$encryption = isset( $post['encryption'] ) ? sanitize_key( (string) $post['encryption'] ) : 'tls';
+				$username   = isset( $post['username'] ) ? sanitize_text_field( (string) $post['username'] ) : '';
+				// Password is the only field we deliberately don't run through
+				// sanitize_text_field — it strips newlines and tags, which can
+				// silently corrupt a perfectly valid SMTP password. Just unslash.
+				$password   = isset( $post['password'] ) ? (string) $post['password'] : '';
+				if ( '' === $host || $port < 1 || $port > 65535 ) {
+					return new \WP_Error( 'emerge_missing_field', __( 'SMTP host and a valid port (1–65535) are required.', 'emerge-mail' ) );
+				}
+				return array(
+					'host'       => $host,
+					'port'       => (string) $port,
+					'encryption' => in_array( $encryption, array( 'tls', 'ssl', 'none' ), true ) ? $encryption : 'tls',
+					'username'   => $username,
+					'password'   => $password,
+				);
+		}
+
+		return new \WP_Error( 'emerge_missing_field', __( 'Unsupported provider.', 'emerge-mail' ) );
+	}
+
+	/**
 	 * Persistent top-of-screen warning when a connection has failed recently.
 	 * Suppressed on the Emerge Mail settings page itself (the table there
 	 * already shows the same info per row).
@@ -332,14 +524,21 @@ class Admin {
 			return;
 		}
 
-		$throttle_bulk  = $this->settings->is_throttle_enabled();
-		$ignore_from    = $this->settings->is_ignore_from_enabled();
-		$reply_to_admin = $this->settings->is_reply_to_admin_enabled();
-		$from_name      = $this->settings->get_from_name();
-		$site_name      = trim( (string) get_bloginfo( 'name' ) );
-		$connections    = $this->connections->all();
-		$gmail_url      = $this->oauth->authorize_url( 'gmail' );
-		$ms_url         = $this->oauth->authorize_url( 'microsoft' );
+		$throttle_bulk    = $this->settings->is_throttle_enabled();
+		$ignore_from      = $this->settings->is_ignore_from_enabled();
+		$reply_to_admin   = $this->settings->is_reply_to_admin_enabled();
+		$from_name        = $this->settings->get_from_name();
+		$site_name        = trim( (string) get_bloginfo( 'name' ) );
+		$connections      = $this->connections->all();
+		// Each provider gets two URLs: the no-popup variant is the
+		// fallback href on the link element (used if JS is disabled or
+		// the browser blocks the popup). The popup variant carries the
+		// `emerge_mail_popup=1` flag so the callback renders the
+		// self-closing completion page when JS opens it via window.open.
+		$gmail_url        = $this->oauth->authorize_url( 'gmail' );
+		$gmail_popup_url  = $this->oauth->authorize_url( 'gmail', true );
+		$ms_url           = $this->oauth->authorize_url( 'microsoft' );
+		$ms_popup_url     = $this->oauth->authorize_url( 'microsoft', true );
 
 		include EMERGE_MAIL_PATH . 'admin/views/settings.php';
 	}

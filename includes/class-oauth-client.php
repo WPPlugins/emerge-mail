@@ -15,10 +15,22 @@ class OAuth_Client {
 		private readonly Settings $settings,
 	) {}
 
-	public function authorize_url( string $provider ): string {
+	/**
+	 * @param bool $popup When true, the encoded return_url carries an
+	 *                    `emerge_mail_popup=1` flag so the callback renders
+	 *                    a self-closing completion page instead of the
+	 *                    usual full-page redirect. The flag travels round-
+	 *                    trip via the OAuth `state` parameter (which the
+	 *                    proxy preserves verbatim), so no client-side
+	 *                    storage is needed to remember the launch mode.
+	 */
+	public function authorize_url( string $provider, bool $popup = false ): string {
 		$pkce       = Pkce::generate();
 		$session_id = wp_generate_uuid4();
 		$return_url = admin_url( 'admin.php?page=emerge-mail' );
+		if ( $popup ) {
+			$return_url = add_query_arg( 'emerge_mail_popup', '1', $return_url );
+		}
 		$state      = Pkce::encode_state( $session_id, $return_url );
 
 		set_transient(
@@ -51,10 +63,11 @@ class OAuth_Client {
 			return;
 		}
 
-		$decoded = Pkce::decode_state( $state );
+		$decoded  = Pkce::decode_state( $state );
+		$is_popup = $decoded ? $this->return_url_is_popup( $decoded['return_url'] ) : false;
+
 		if ( ! $decoded ) {
-			set_transient( 'emerge_admin_error', __( 'Invalid OAuth state.', 'emerge-mail' ), 30 );
-			$this->redirect_admin();
+			$this->finish_oauth( __( 'Invalid OAuth state.', 'emerge-mail' ), null, false );
 			return;
 		}
 
@@ -62,8 +75,7 @@ class OAuth_Client {
 		delete_transient( self::TRANSIENT_PREFIX . $decoded['id'] );
 
 		if ( ! is_array( $session ) || empty( $session['verifier'] ) || empty( $session['provider'] ) ) {
-			set_transient( 'emerge_admin_error', __( 'OAuth session expired. Try connecting again.', 'emerge-mail' ), 30 );
-			$this->redirect_admin();
+			$this->finish_oauth( __( 'OAuth session expired. Try connecting again.', 'emerge-mail' ), null, $is_popup );
 			return;
 		}
 
@@ -72,15 +84,13 @@ class OAuth_Client {
 		$tokens       = $this->exchange_code( $provider, $code, (string) $session['verifier'], $redirect_uri );
 
 		if ( is_wp_error( $tokens ) ) {
-			set_transient( 'emerge_admin_error', $tokens->get_error_message(), 30 );
-			$this->redirect_admin();
+			$this->finish_oauth( $tokens->get_error_message(), null, $is_popup );
 			return;
 		}
 
 		$store = new Connection_Store( $this->settings );
 		$store->upsert_from_oauth( $tokens );
-		set_transient( 'emerge_admin_success', __( 'Email account connected successfully.', 'emerge-mail' ), 30 );
-		$this->redirect_admin();
+		$this->finish_oauth( null, __( 'Email account connected successfully.', 'emerge-mail' ), $is_popup );
 	}
 
 	/**
@@ -158,8 +168,105 @@ class OAuth_Client {
 		return $data;
 	}
 
-	private function redirect_admin(): void {
+	/**
+	 * Funnel for every OAuth termination path — success or error, popup
+	 * or same-window. Stashes the message into the standard admin-notice
+	 * transient (so the next page render picks it up), then either
+	 * renders the popup-completion HTML or does the classic redirect.
+	 */
+	private function finish_oauth( ?string $error_message, ?string $success_message, bool $is_popup ): void {
+		if ( null !== $error_message ) {
+			set_transient( 'emerge_admin_error', $error_message, 30 );
+		}
+		if ( null !== $success_message ) {
+			set_transient( 'emerge_admin_success', $success_message, 30 );
+		}
+
+		if ( $is_popup ) {
+			$this->render_popup_completion( $error_message, $success_message );
+			exit;
+		}
+
 		wp_safe_redirect( admin_url( 'admin.php?page=emerge-mail' ) );
 		exit;
+	}
+
+	/**
+	 * Tiny self-contained HTML page rendered inside the OAuth popup
+	 * after the callback runs. It postMessages the opener (so the
+	 * settings page can reload and pick up the success/error transient
+	 * the callback just set) and closes itself.
+	 *
+	 * Falls back gracefully when there's no opener — covers the cases
+	 * where the popup was reopened in a new tab, the opener navigated
+	 * away during the OAuth round-trip, or the user middle-clicked the
+	 * connect button. In those cases the page reloads itself to the
+	 * settings URL so the user still ends up where they expect.
+	 */
+	private function render_popup_completion( ?string $error_message, ?string $success_message ): void {
+		$payload    = wp_json_encode(
+			array(
+				'type'    => 'emerge-mail-oauth-complete',
+				'success' => null === $error_message,
+				'message' => (string) ( $error_message ?? $success_message ?? '' ),
+			)
+		);
+		$fallback   = admin_url( 'admin.php?page=emerge-mail' );
+		$is_success = null === $error_message;
+		$banner     = $is_success
+			? __( 'Connection saved. You can close this window.', 'emerge-mail' )
+			: __( "Couldn't connect. You can close this window.", 'emerge-mail' );
+
+		nocache_headers();
+		status_header( 200 );
+		header( 'Content-Type: text/html; charset=UTF-8' );
+		header( 'X-Robots-Tag: noindex' );
+		?><!doctype html>
+<html lang="<?php echo esc_attr( get_bloginfo( 'language' ) ); ?>">
+<head>
+	<meta charset="utf-8" />
+	<title><?php esc_html_e( 'Connecting…', 'emerge-mail' ); ?></title>
+	<meta name="viewport" content="width=device-width,initial-scale=1" />
+	<style>
+		body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f6f7f7; color: #1f2937; margin: 0; padding: 48px 24px; text-align: center; }
+		.wrap { max-width: 360px; margin: 0 auto; }
+		h1 { font-size: 18px; margin: 0 0 8px; font-weight: 600; }
+		p { font-size: 14px; color: #4b5563; margin: 0; }
+	</style>
+</head>
+<body>
+	<div class="wrap">
+		<h1><?php echo esc_html( $is_success ? __( 'Connected', 'emerge-mail' ) : __( 'Connection failed', 'emerge-mail' ) ); ?></h1>
+		<p><?php echo esc_html( $banner ); ?></p>
+	</div>
+	<script>
+	( function () {
+		var payload = <?php echo $payload; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wp_json_encode produces JSON-safe output. ?>;
+		try {
+			if ( window.opener && ! window.opener.closed ) {
+				window.opener.postMessage( payload, location.origin );
+				window.close();
+				return;
+			}
+		} catch ( e ) {}
+		// No reachable opener — the user reached this page outside the
+		// popup flow. Send them back to the settings page so the
+		// success/error transient surfaces inline.
+		window.location.replace( <?php echo wp_json_encode( $fallback ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wp_json_encode produces JSON-safe output. ?> );
+	} )();
+	</script>
+</body>
+</html>
+		<?php
+	}
+
+	private function return_url_is_popup( string $return_url ): bool {
+		$parts = wp_parse_url( $return_url );
+		if ( ! is_array( $parts ) || empty( $parts['query'] ) ) {
+			return false;
+		}
+		$query = array();
+		parse_str( $parts['query'], $query );
+		return ! empty( $query['emerge_mail_popup'] );
 	}
 }

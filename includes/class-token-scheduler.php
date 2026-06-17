@@ -59,7 +59,17 @@ class Token_Scheduler {
 				continue;
 			}
 
-			$provider = $this->providers->make( (string) ( $connection['provider'] ?? '' ) );
+			$provider_id = (string) ( $connection['provider'] ?? '' );
+
+			// API-key providers have no token to refresh — the credential
+			// is whatever key the operator pasted at connect time, with no
+			// expiry. Skip them entirely so the scheduler stays focused on
+			// OAuth connections that actually need maintenance.
+			if ( Provider_Factory::is_api_key_provider( $provider_id ) ) {
+				continue;
+			}
+
+			$provider = $this->providers->make( $provider_id );
 			if ( ! $provider ) {
 				continue;
 			}

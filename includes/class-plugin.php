@@ -28,10 +28,16 @@ final class Plugin {
 		require_once EMERGE_MAIL_PATH . 'includes/class-connection-store.php';
 		require_once EMERGE_MAIL_PATH . 'includes/interface-mail-provider.php';
 		require_once EMERGE_MAIL_PATH . 'includes/abstract-mail-provider.php';
+		require_once EMERGE_MAIL_PATH . 'includes/abstract-api-key-provider.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-message.php';
 		require_once EMERGE_MAIL_PATH . 'includes/providers/class-mime-builder.php';
 		require_once EMERGE_MAIL_PATH . 'includes/providers/class-gmail-provider.php';
 		require_once EMERGE_MAIL_PATH . 'includes/providers/class-microsoft-provider.php';
+		require_once EMERGE_MAIL_PATH . 'includes/providers/class-sendgrid-provider.php';
+		require_once EMERGE_MAIL_PATH . 'includes/providers/class-mailgun-provider.php';
+		require_once EMERGE_MAIL_PATH . 'includes/providers/class-ses-provider.php';
+		require_once EMERGE_MAIL_PATH . 'includes/providers/class-brevo-provider.php';
+		require_once EMERGE_MAIL_PATH . 'includes/providers/class-smtp-provider.php';
 		require_once EMERGE_MAIL_PATH . 'includes/providers/class-provider-factory.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-orchestrator.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-mailer.php';
@@ -41,6 +47,7 @@ final class Plugin {
 		require_once EMERGE_MAIL_PATH . 'includes/class-send-event-types.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-suppression-manager.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-log-list-table.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-usage-reporter.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-admin.php';
 		require_once EMERGE_MAIL_PATH . 'includes/Pro/class-pro-gate.php';
 		require_once EMERGE_MAIL_PATH . 'includes/Pro/class-bounce-classifier.php';
@@ -60,6 +67,7 @@ final class Plugin {
 		( new Mailer( $settings, $orchestrator ) )->register();
 		( new Token_Scheduler( $settings, $connections, $providers ) )->register();
 		( new Suppression_Manager( $settings, $log_store ) )->register();
+		( new Usage_Reporter( $settings ) )->register();
 		( new Admin( $settings, $connections, $oauth, $orchestrator, $log_store ) )->register();
 
 		if ( Pro\Pro_Gate::is_enabled() ) {

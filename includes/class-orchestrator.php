@@ -269,6 +269,15 @@ class Orchestrator {
 		}
 
 		if ( 'emerge_auth_expired' === $result->get_error_code() ) {
+			// API-key providers have no refresh path — a 401/403 means the
+			// key was rotated, revoked, or never had the right permissions.
+			// Mark expired immediately so the orchestrator stops re-trying
+			// this connection until the operator reconnects with a new key.
+			if ( Providers\Provider_Factory::is_api_key_provider( (string) ( $connection['provider'] ?? '' ) ) ) {
+				$this->connections->set_status( $id, 'expired' );
+				return $this->record_failure( $id, $result );
+			}
+
 			$refreshed = $provider->refresh_token( $connection );
 			if ( ! is_wp_error( $refreshed ) ) {
 				$updated = $this->connections->update_tokens( $connection, $refreshed );

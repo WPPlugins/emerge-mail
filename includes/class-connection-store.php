@@ -361,6 +361,64 @@ class Connection_Store {
 	}
 
 	/**
+	 * Insert a connection backed by API-key (or SMTP) credentials rather than
+	 * OAuth. The `credentials` array carries the provider-specific bundle
+	 * (e.g. `api_key` for SendGrid/Brevo; `api_key + domain + region` for
+	 * Mailgun; `access_key_id + secret_access_key + region` for SES;
+	 * `host + port + encryption + username + password` for SMTP). It's
+	 * stored alongside the connection row in the same encrypted blob —
+	 * so existing crypto coverage extends to API keys without any new
+	 * storage surface.
+	 *
+	 * `email` is the From address users want surfaced in the table and
+	 * used as the default mailbox; for SMTP that often equals the SMTP
+	 * username, for the API providers it's whatever verified sender the
+	 * user wants associated with this connection.
+	 *
+	 * @param array<string, mixed> $row Provider, email, and credentials.
+	 *                                  Optional: id (defaults to new UUID),
+	 *                                  priority (appended to end if absent).
+	 */
+	public function upsert_api_key_connection( array $row ): array {
+		$connections = $this->all();
+		$id          = (string) ( $row['id'] ?? '' );
+		$index       = null;
+
+		if ( '' !== $id ) {
+			foreach ( $connections as $ix => $conn ) {
+				if ( (string) ( $conn['id'] ?? '' ) === $id ) {
+					$index = $ix;
+					break;
+				}
+			}
+		}
+
+		$record = $this->normalize_connection(
+			array(
+				'id'          => '' !== $id ? $id : wp_generate_uuid4(),
+				'provider'    => (string) ( $row['provider'] ?? '' ),
+				'email'       => (string) ( $row['email'] ?? '' ),
+				'credentials' => is_array( $row['credentials'] ?? null ) ? $row['credentials'] : array(),
+				'status'      => 'active',
+				'priority'    => null !== $index
+					? (int) ( $connections[ $index ]['priority'] ?? 0 )
+					: count( $connections ),
+				'from_email'  => sanitize_email( (string) ( $row['from_email'] ?? '' ) ),
+				'label'       => (string) ( $row['label'] ?? '' ),
+			)
+		);
+
+		if ( null !== $index ) {
+			$connections[ $index ] = $record;
+		} else {
+			$connections[] = $record;
+		}
+
+		$this->persist( $connections );
+		return $record;
+	}
+
+	/**
 	 * @param array<string, mixed> $row
 	 * @return array<string, mixed>
 	 */
@@ -378,7 +436,42 @@ class Connection_Store {
 			'last_error'    => (string) ( $row['last_error'] ?? '' ),
 			'last_error_at' => (int) ( $row['last_error_at'] ?? 0 ),
 			'from_email'    => sanitize_email( (string) ( $row['from_email'] ?? '' ) ),
+			// Optional operator-supplied nickname — disambiguates rows
+			// when the site has multiple connections of the same provider
+			// (e.g. two SendGrid accounts: "Marketing" vs "Transactional").
+			// Falls back to email for display when blank.
+			'label'         => sanitize_text_field( (string) ( $row['label'] ?? '' ) ),
+			// API-key / SMTP credential bundle. Empty for OAuth connections
+			// (which use access_token / refresh_token / expiry instead).
+			// Lives inside the same encrypted blob as the rest of the row.
+			'credentials'   => is_array( $row['credentials'] ?? null ) ? $row['credentials'] : array(),
 		);
+	}
+
+	/**
+	 * Update the human-friendly label for a connection. Pass an empty
+	 * string to clear. Same pattern as `set_from_emails()`.
+	 *
+	 * @param array<string, string> $by_id Map of connection id => label.
+	 */
+	public function set_labels( array $by_id ): void {
+		$connections = $this->all();
+		$changed     = false;
+		foreach ( $connections as $ix => $conn ) {
+			$id = (string) ( $conn['id'] ?? '' );
+			if ( ! array_key_exists( $id, $by_id ) ) {
+				continue;
+			}
+			$new = sanitize_text_field( (string) $by_id[ $id ] );
+			$cur = (string) ( $conn['label'] ?? '' );
+			if ( $new !== $cur ) {
+				$connections[ $ix ]['label'] = $new;
+				$changed                     = true;
+			}
+		}
+		if ( $changed ) {
+			$this->persist( $connections );
+		}
 	}
 
 	/**
