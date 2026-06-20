@@ -1,9 +1,6 @@
 <?php
 
-namespace Emerge_Mail\Pro;
-
-use Emerge_Mail\Log_Store;
-use Emerge_Mail\Send_Event_Types;
+namespace Emerge_Mail;
 
 defined( 'ABSPATH' ) || exit;
 

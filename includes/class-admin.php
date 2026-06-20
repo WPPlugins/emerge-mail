@@ -188,6 +188,13 @@ class Admin {
 			exit;
 		}
 
+		if ( isset( $_GET['emerge_mail_recheck'] ) ) { // phpcs:ignore
+			$id = sanitize_text_field( wp_unslash( $_GET['emerge_mail_recheck'] ) );
+			check_admin_referer( 'emerge_mail_recheck_' . $id );
+			$this->handle_recheck( $id );
+			// handle_recheck() always exits via redirect.
+		}
+
 		if ( isset( $_POST['emerge_mail_connect_api_key'] ) ) {
 			check_admin_referer( 'emerge_mail_connect_api_key' );
 			$this->handle_connect_api_key();
@@ -303,6 +310,62 @@ class Admin {
 	 *
 	 * Always exits via wp_safe_redirect; never returns.
 	 */
+	/**
+	 * Re-validate a connection's stored credentials and, if they check out,
+	 * lift it back to active. Lets an operator clear a sticky "Expired" state
+	 * without re-pasting an unchanged key — handy when the failure was external
+	 * (e.g. a provider IP allowlist) and has since been fixed. OAuth providers
+	 * reconnect through their own sign-in flow, so this is credential-based
+	 * providers only.
+	 */
+	private function handle_recheck( string $id ): void {
+		$connection = $this->connections->get( $id );
+		if ( ! $connection ) {
+			set_transient( 'emerge_admin_error', __( 'Connection not found.', 'emerge-mail' ), 30 );
+			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
+			exit;
+		}
+
+		$provider = (string) ( $connection['provider'] ?? '' );
+		if ( 'oauth' === \Emerge_Mail\Providers\Provider_Factory::auth_type( $provider ) ) {
+			set_transient( 'emerge_admin_error', __( 'Use Reconnect to sign in again for this provider.', 'emerge-mail' ), 30 );
+			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
+			exit;
+		}
+
+		$factory      = new \Emerge_Mail\Providers\Provider_Factory( $this->settings, $this->oauth );
+		$provider_obj = $factory->make( $provider );
+		if ( null === $provider_obj ) {
+			set_transient( 'emerge_admin_error', __( 'Provider not available.', 'emerge-mail' ), 30 );
+			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
+			exit;
+		}
+
+		$result = $provider_obj->validate( $connection );
+		if ( is_wp_error( $result ) ) {
+			// Refresh the recorded error so the row reflects the latest probe,
+			// and leave the status as-is (still expired).
+			$this->connections->set_error( $id, $result->get_error_message() );
+			set_transient(
+				'emerge_admin_error',
+				sprintf(
+					/* translators: %s: provider-specific validation error */
+					__( 'Key check failed: %s', 'emerge-mail' ),
+					$result->get_error_message()
+				),
+				30
+			);
+			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
+			exit;
+		}
+
+		$this->connections->set_status( $id, 'active' );
+		$this->connections->clear_error( $id );
+		set_transient( 'emerge_admin_success', __( 'Connection re-checked and reactivated.', 'emerge-mail' ), 30 );
+		wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
+		exit;
+	}
+
 	private function handle_connect_api_key(): void {
 		$provider = isset( $_POST['provider'] )
 			? sanitize_key( wp_unslash( (string) $_POST['provider'] ) )
@@ -500,8 +563,15 @@ class Admin {
 			if ( '' === (string) ( $conn['last_error'] ?? '' ) ) {
 				continue;
 			}
-			$bad[] = sprintf(
-				'%s (%s)',
+			// Several connections can share the same email (e.g. a Gmail OAuth
+			// mailbox and a Brevo API key both sending as the same address), so
+			// lead with the provider and auth type to disambiguate which one
+			// actually failed.
+			$provider = (string) ( $conn['provider'] ?? '' );
+			$bad[]    = sprintf(
+				'%s (%s) %s (%s)',
+				esc_html( \Emerge_Mail\Providers\Provider_Factory::display_name( $provider ) ),
+				esc_html( \Emerge_Mail\Providers\Provider_Factory::auth_type_label( $provider ) ),
 				esc_html( (string) ( $conn['email'] ?? '' ) ),
 				esc_html( (string) $conn['last_error'] )
 			);

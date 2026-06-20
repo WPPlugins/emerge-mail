@@ -49,9 +49,8 @@ final class Plugin {
 		require_once EMERGE_MAIL_PATH . 'includes/class-log-list-table.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-usage-reporter.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-admin.php';
-		require_once EMERGE_MAIL_PATH . 'includes/Pro/class-pro-gate.php';
-		require_once EMERGE_MAIL_PATH . 'includes/Pro/class-bounce-classifier.php';
-		require_once EMERGE_MAIL_PATH . 'includes/Pro/class-send-error-logger.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-bounce-classifier.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-send-logger.php';
 	}
 
 	public function boot(): void {
@@ -70,9 +69,7 @@ final class Plugin {
 		( new Usage_Reporter( $settings ) )->register();
 		( new Admin( $settings, $connections, $oauth, $orchestrator, $log_store ) )->register();
 
-		if ( Pro\Pro_Gate::is_enabled() ) {
-			( new Pro\Send_Error_Logger( $log_store, new Pro\Bounce_Classifier() ) )->register();
-		}
+		( new Send_Logger( $log_store, new Bounce_Classifier(), $connections ) )->register();
 
 		add_action( Log_Store::HOOK_PRUNE, array( $log_store, 'prune' ) );
 

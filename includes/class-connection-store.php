@@ -309,7 +309,7 @@ class Connection_Store {
 
 	/**
 	 * Compute the user-facing status for a connection. Folds the
-	 * orchestrator's 10-minute post-failure cooldown into the visible state
+	 * orchestrator's post-failure cooldown into the visible state
 	 * so the connections UI can show why a send was routed elsewhere.
 	 *
 	 *  - `expired`  — token refresh failed and the connection is parked.

@@ -28,7 +28,6 @@ class Suppression_Manager {
 	public const CAT_COMMENTS     = 'comments';
 	public const CAT_USER_ACCOUNT = 'user_account';
 	public const CAT_UPDATES      = 'updates';
-	public const CAT_OTHER        = 'other';
 
 	// Type-string constants. Live in the `suppression.*` namespace so they
 	// sit alongside `send.error.*` / `send.bounce.*` types in the unified
@@ -41,7 +40,6 @@ class Suppression_Manager {
 	public const TYPE_UPDATE_THEME                = 'suppression.updates.theme';
 	public const TYPE_UPDATE_CORE                 = 'suppression.updates.core';
 	public const TYPE_UPDATE_FULL_LOG             = 'suppression.updates.full_log';
-	public const TYPE_OTHER_ADMIN_EMAIL           = 'suppression.other.admin_email';
 
 	/**
 	 * @return array<string, array{category: string, label: string, description: string}>
@@ -102,11 +100,6 @@ class Suppression_Manager {
 				'label'       => __( 'Full background-update log', 'emerge-mail' ),
 				'description' => __( 'Full log of background update results. Only sent when running a development version of WordPress.', 'emerge-mail' ),
 			),
-			self::TYPE_OTHER_ADMIN_EMAIL           => array(
-				'category'    => self::CAT_OTHER,
-				'label'       => __( 'Catch-all', 'emerge-mail' ),
-				'description' => __( 'Suppress any email sent solely to the Administration Email Address that isn\'t already covered by a checkbox above.', 'emerge-mail' ),
-			),
 		);
 	}
 
@@ -138,7 +131,6 @@ class Suppression_Manager {
 			self::CAT_COMMENTS     => __( 'Comments', 'emerge-mail' ),
 			self::CAT_USER_ACCOUNT => __( 'User accounts', 'emerge-mail' ),
 			self::CAT_UPDATES      => __( 'Automatic updates', 'emerge-mail' ),
-			self::CAT_OTHER        => __( 'Other admin notices', 'emerge-mail' ),
 		);
 	}
 
@@ -180,15 +172,6 @@ class Suppression_Manager {
 		}
 
 		add_filter( 'pre_wp_mail', array( $this, 'intercept_tagged' ), 5, 2 );
-
-		// Catch-all for everything else going solely to admin_email. Runs
-		// AFTER intercept_tagged so explicitly tagged emails get their
-		// specific type recorded; runs BEFORE Mailer::send_via_providers
-		// (priority 10) so the email is short-circuited before any
-		// provider call.
-		if ( isset( $enabled[ self::TYPE_OTHER_ADMIN_EMAIL ] ) ) {
-			add_filter( 'pre_wp_mail', array( $this, 'intercept_admin_catchall' ), 6, 2 );
-		}
 	}
 
 	// --- Short-circuit handlers (no wp_mail call) ---
@@ -309,117 +292,6 @@ class Suppression_Manager {
 	}
 
 	// --- pre_wp_mail interceptors ---
-
-	/**
-	 * Catch-all for any email going solely to the WordPress Administration
-	 * Email Address that wasn't picked up by a more specific suppression
-	 * rule. Records to the activity log and short-circuits wp_mail.
-	 *
-	 * Suppresses ONLY when the admin address is the single recipient
-	 * across to / cc / bcc — emails that include the admin among multiple
-	 * recipients are usually transactional (order confirmations, etc.)
-	 * and the other recipients still need them.
-	 *
-	 * @param null|bool $return
-	 * @param array<string, mixed> $atts
-	 * @return null|bool
-	 */
-	public function intercept_admin_catchall( $return, array $atts ) {
-		if ( null !== $return ) {
-			return $return;
-		}
-
-		$admin_email = strtolower( trim( (string) get_option( 'admin_email' ) ) );
-		if ( '' === $admin_email ) {
-			return $return;
-		}
-
-		$recipients = $this->all_recipients( $atts );
-		if ( count( $recipients ) !== 1 || $recipients[0] !== $admin_email ) {
-			return $return;
-		}
-
-		/**
-		 * Filters whether to suppress this "other admin notice". Returning
-		 * false lets the email through even when the catch-all is enabled
-		 * — useful for carving out specific messages you DO want.
-		 *
-		 *   add_filter( 'emerge_mail_suppress_other_admin', function ( $suppress, $atts ) {
-		 *       if ( str_starts_with( (string) ( $atts['subject'] ?? '' ), '[WooCommerce] New order' ) ) {
-		 *           return false; // keep getting order notifications
-		 *       }
-		 *       return $suppress;
-		 *   }, 10, 2 );
-		 *
-		 * @param bool                 $suppress Default true (the user opted in).
-		 * @param array<string, mixed> $atts     Original wp_mail() args.
-		 */
-		$suppress = (bool) apply_filters( 'emerge_mail_suppress_other_admin', true, $atts );
-		if ( ! $suppress ) {
-			return $return;
-		}
-
-		$this->log_store->record(
-			self::TYPE_OTHER_ADMIN_EMAIL,
-			$admin_email,
-			(string) ( $atts['subject'] ?? '' )
-		);
-
-		return true;
-	}
-
-	/**
-	 * Collect every email address appearing in to / cc / bcc, normalized
-	 * to lowercase and stripped of any "Display Name <…>" wrapping. Used
-	 * by intercept_admin_catchall to decide if admin_email is the sole
-	 * intended recipient.
-	 *
-	 * @param array<string, mixed> $atts
-	 * @return array<int, string>
-	 */
-	private function all_recipients( array $atts ): array {
-		$emails = $this->parse_addresses( $atts['to'] ?? '' );
-
-		$headers = $atts['headers'] ?? '';
-		$lines   = is_array( $headers ) ? $headers : preg_split( '/\r\n|\r|\n/', (string) $headers );
-		if ( is_array( $lines ) ) {
-			foreach ( $lines as $line ) {
-				if ( preg_match( '/^(cc|bcc):\s*(.+)$/i', (string) $line, $m ) ) {
-					$emails = array_merge( $emails, $this->parse_addresses( $m[2] ) );
-				}
-			}
-		}
-
-		return array_values( array_unique( array_filter( $emails ) ) );
-	}
-
-	/**
-	 * @param mixed $field Either an array of addresses or a comma-separated string.
-	 * @return array<int, string>
-	 */
-	private function parse_addresses( $field ): array {
-		$parts = is_array( $field )
-			? $field
-			: preg_split( '/[,;]+/', (string) $field );
-		if ( ! is_array( $parts ) ) {
-			return array();
-		}
-
-		$emails = array();
-		foreach ( $parts as $part ) {
-			$part = trim( (string) $part );
-			if ( '' === $part ) {
-				continue;
-			}
-			// Strip "Display Name <email@example.com>" wrapping.
-			if ( preg_match( '/<([^>]+)>/', $part, $m ) ) {
-				$emails[] = strtolower( trim( $m[1] ) );
-			} else {
-				$emails[] = strtolower( $part );
-			}
-		}
-		return $emails;
-	}
 
 	/**
 	 * @param null|bool $return

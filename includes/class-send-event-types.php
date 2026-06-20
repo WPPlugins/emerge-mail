@@ -16,8 +16,11 @@ defined( 'ABSPATH' ) || exit;
  */
 class Send_Event_Types {
 
+	public const CAT_SEND        = 'send';
 	public const CAT_SEND_ERROR  = 'send_error';
 	public const CAT_SEND_BOUNCE = 'send_bounce';
+
+	public const SENT = 'send.success';
 
 	public const ERR_QUOTA_EXCEEDED      = 'send.error.quota_exceeded';
 	public const ERR_AUTH_EXPIRED        = 'send.error.auth_expired';
@@ -50,6 +53,11 @@ class Send_Event_Types {
 	 */
 	private static function core_definitions(): array {
 		return array(
+			self::SENT                            => array(
+				'category' => self::CAT_SEND,
+				'label'    => __( 'Delivered', 'emerge-mail' ),
+				'severity' => Log_Store::SEVERITY_INFO,
+			),
 			self::ERR_QUOTA_EXCEEDED              => array(
 				'category' => self::CAT_SEND_ERROR,
 				'label'    => __( 'Provider quota exceeded', 'emerge-mail' ),
@@ -113,6 +121,7 @@ class Send_Event_Types {
 	 */
 	public static function categories(): array {
 		return array(
+			self::CAT_SEND        => __( 'Sent mail', 'emerge-mail' ),
 			self::CAT_SEND_ERROR  => __( 'Send errors', 'emerge-mail' ),
 			self::CAT_SEND_BOUNCE => __( 'Bounces', 'emerge-mail' ),
 		);

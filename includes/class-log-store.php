@@ -5,8 +5,9 @@ namespace Emerge_Mail;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Custom-table store for plugin event log entries (suppressions, send
- * errors, sync bounces).
+ * Custom-table store for plugin event log entries — the single Activity Log
+ * capturing suppressions, send errors, bounces, and successful sends through
+ * connected mailboxes.
  *
  * Lives in its own table ({$wpdb->prefix}emerge_mail_event_log) rather than
  * a CPT so log rows don't bloat wp_posts/wp_postmeta or interleave with
@@ -18,7 +19,13 @@ defined( 'ABSPATH' ) || exit;
 class Log_Store {
 
 	public const HOOK_PRUNE             = 'emerge_mail_prune_event_log';
-	public const RETENTION_DAYS_DEFAULT = 30;
+
+	/**
+	 * Default retention horizon. Lower than a typical log because successful
+	 * sends are now recorded too, so the table grows much faster. Override via
+	 * the `emerge_mail_log_retention_days` filter.
+	 */
+	public const RETENTION_DAYS_DEFAULT = 10;
 
 	public const SEVERITY_INFO    = 'info';
 	public const SEVERITY_WARNING = 'warning';
@@ -56,11 +63,15 @@ class Log_Store {
 			subject VARCHAR(255) NOT NULL DEFAULT '',
 			connection_id VARCHAR(64) NULL,
 			message_id VARCHAR(255) NULL,
+			provider VARCHAR(32) NOT NULL DEFAULT '',
+			mailbox_email VARCHAR(255) NOT NULL DEFAULT '',
+			from_email VARCHAR(255) NOT NULL DEFAULT '',
 			context LONGTEXT NULL,
 			PRIMARY KEY  (id),
 			KEY idx_created (created_at),
 			KEY idx_type (type),
-			KEY idx_severity (severity)
+			KEY idx_severity (severity),
+			KEY idx_provider (provider)
 		) $charset_collate;";
 
 		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
@@ -156,7 +167,10 @@ class Log_Store {
 		array $context = array(),
 		string $severity = self::SEVERITY_INFO,
 		?string $connection_id = null,
-		?string $message_id = null
+		?string $message_id = null,
+		string $provider = '',
+		string $mailbox_email = '',
+		string $from_email = ''
 	): void {
 		global $wpdb;
 		$created_at = time();
@@ -171,9 +185,12 @@ class Log_Store {
 				'subject'       => substr( (string) $subject, 0, 255 ),
 				'connection_id' => null === $connection_id ? null : substr( $connection_id, 0, 64 ),
 				'message_id'    => null === $message_id ? null : substr( $message_id, 0, 255 ),
+				'provider'      => substr( $provider, 0, 32 ),
+				'mailbox_email' => substr( $mailbox_email, 0, 255 ),
+				'from_email'    => substr( $from_email, 0, 255 ),
 				'context'       => empty( $context ) ? null : wp_json_encode( $context ),
 			),
-			array( '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s' )
+			array( '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' )
 		);
 		if ( false === $inserted ) {
 			return;
@@ -189,6 +206,9 @@ class Log_Store {
 			(string) $subject,
 			$connection_id,
 			$message_id,
+			$provider,
+			$mailbox_email,
+			$from_email,
 			$context,
 		);
 
@@ -210,7 +230,7 @@ class Log_Store {
 	}
 
 	/**
-	 * @param array{type?: string, severity?: string, per_page?: int, page?: int, orderby?: string, order?: string} $args
+	 * @param array{type?: string, severity?: string, provider?: string, per_page?: int, page?: int, orderby?: string, order?: string} $args
 	 * @return array<int, array<string, mixed>>
 	 */
 	public function find( array $args = array() ): array {
@@ -219,7 +239,7 @@ class Log_Store {
 		$per_page = max( 1, (int) ( $args['per_page'] ?? 20 ) );
 		$page     = max( 1, (int) ( $args['page'] ?? 1 ) );
 		$offset   = ( $page - 1 ) * $per_page;
-		$orderby  = in_array( ( $args['orderby'] ?? '' ), array( 'created_at', 'type', 'severity', 'to_email', 'subject' ), true )
+		$orderby  = in_array( ( $args['orderby'] ?? '' ), array( 'created_at', 'type', 'severity', 'to_email', 'subject', 'provider' ), true )
 			? $args['orderby']
 			: 'created_at';
 		$order    = 'asc' === strtolower( (string) ( $args['order'] ?? '' ) ) ? 'ASC' : 'DESC';
@@ -240,7 +260,7 @@ class Log_Store {
 	}
 
 	/**
-	 * @param array{type?: string, severity?: string} $args
+	 * @param array{type?: string, severity?: string, provider?: string} $args
 	 */
 	public function count( array $args = array() ): int {
 		global $wpdb;
@@ -282,11 +302,29 @@ class Log_Store {
 			$clauses[] = 'severity = %s';
 			$params[]  = self::normalize_severity( (string) $args['severity'] );
 		}
+		if ( ! empty( $args['provider'] ) ) {
+			$clauses[] = 'provider = %s';
+			$params[]  = (string) $args['provider'];
+		}
 
 		return array(
 			empty( $clauses ) ? '1=1' : implode( ' AND ', $clauses ),
 			$params,
 		);
+	}
+
+	/**
+	 * Distinct provider slugs present in the log, for building the
+	 * provider-filter dropdown. Empty providers (suppressions) are excluded.
+	 *
+	 * @return array<int, string>
+	 */
+	public function distinct_providers(): array {
+		global $wpdb;
+		$table = self::table_name();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; no user input.
+		$rows = $wpdb->get_col( "SELECT DISTINCT provider FROM {$table} WHERE provider <> '' ORDER BY provider ASC" );
+		return is_array( $rows ) ? array_map( 'strval', $rows ) : array();
 	}
 
 	public function delete( int $id ): int {
@@ -320,7 +358,7 @@ class Log_Store {
 	}
 
 	/**
-	 * Remove rows older than the retention horizon. Default 30 days; override
+	 * Remove rows older than the retention horizon. Default 10 days; override
 	 * via the `emerge_mail_log_retention_days` filter.
 	 */
 	public function prune(): int {

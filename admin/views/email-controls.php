@@ -62,7 +62,7 @@ foreach ( $emerge_definitions as $emerge_key => $emerge_def ) {
 	<p class="description">
 		<?php
 		/* translators: %s: link to suppression log */
-		$emerge_retention_text = __( 'Suppressed notifications are kept in the <a href="%s">Activity Log</a> for 30 days.', 'emerge-mail' );
+		$emerge_retention_text = __( 'Suppressed notifications are kept in the <a href="%s">Activity Log</a> for 10 days.', 'emerge-mail' );
 		printf(
 			wp_kses(
 				$emerge_retention_text,

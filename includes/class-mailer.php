@@ -58,7 +58,7 @@ class Mailer {
 			//     address, mailbox full, user unknown. No transport will
 			//     fix them. Return false so callers (Emerge Campaigns,
 			//     contact-form plugins, etc.) can record the failure.
-			[ $type ] = ( new Pro\Bounce_Classifier() )->classify( $result );
+			[ $type ] = ( new Bounce_Classifier() )->classify( $result );
 			$is_bounce = str_starts_with( $type, 'send.bounce.' );
 
 			/**

@@ -465,10 +465,13 @@ $emerge_provider_sender_help = array(
 										$emerge_reconnect_href  = $ms_url;
 										$emerge_reconnect_popup = $ms_popup_url;
 									} else {
-										// API-key providers don't have an OAuth flow to
-										// redirect to. The reconnect affordance opens the
-										// matching credentials form so the operator can
-										// paste a fresh key against the same row.
+										// API-key providers have no OAuth flow to redirect
+										// to. The reconnect affordance re-validates the
+										// stored key and lifts the row back to active if it
+										// passes — useful when the failure was external (e.g.
+										// a provider IP allowlist) and the key itself is
+										// unchanged. If the key is genuinely bad, paste a
+										// fresh one via the Connect form below.
 										$emerge_reconnect_href  = '';
 										$emerge_reconnect_popup = '';
 									}
@@ -482,13 +485,12 @@ $emerge_provider_sender_help = array(
 											<?php echo wp_kses( $emerge_reconnect_icon, $emerge_allowed_svg ); ?>
 										</a>
 									<?php else : ?>
-										<button type="button"
-											class="button button-small emerge-icon-button"
-											data-emerge-toggle-form="emerge-connect-<?php echo esc_attr( $emerge_provider_id ); ?>"
-											title="<?php esc_attr_e( 'Reconnect (open the form to paste a fresh key)', 'emerge-mail' ); ?>"
-											aria-label="<?php esc_attr_e( 'Reconnect', 'emerge-mail' ); ?>">
+										<a class="button button-small emerge-icon-button"
+											href="<?php echo esc_url( wp_nonce_url( add_query_arg( 'emerge_mail_recheck', $emerge_conn_id, menu_page_url( 'emerge-mail', false ) ), 'emerge_mail_recheck_' . $emerge_conn_id ) ); ?>"
+											title="<?php esc_attr_e( 'Re-check the saved key and reactivate if it is valid', 'emerge-mail' ); ?>"
+											aria-label="<?php esc_attr_e( 'Re-check key', 'emerge-mail' ); ?>">
 											<?php echo wp_kses( $emerge_reconnect_icon, $emerge_allowed_svg ); ?>
-										</button>
+										</a>
 									<?php
 									endif;
 								endif;
@@ -558,14 +560,14 @@ $emerge_provider_sender_help = array(
 					</td>
 				</tr>
 				<tr>
-					<th scope="row"><?php esc_html_e( 'Bulk sending', 'emerge-mail' ); ?></th>
+					<th scope="row"><?php esc_html_e( 'Throttle connections', 'emerge-mail' ); ?></th>
 					<td>
 						<fieldset>
-							<legend class="screen-reader-text"><span><?php esc_html_e( 'Bulk sending', 'emerge-mail' ); ?></span></legend>
+							<legend class="screen-reader-text"><span><?php esc_html_e( 'Throttle connections', 'emerge-mail' ); ?></span></legend>
 							<label for="emerge_throttle_bulk">
 								<input type="checkbox" id="emerge_throttle_bulk" name="emerge_throttle_bulk" value="1"
 									<?php checked( $throttle_bulk ); ?> />
-								<?php esc_html_e( 'Throttle connections when a burst of emails is detected by rotating through your connected mailboxes instead of using the Active one repeatedly.', 'emerge-mail' ); ?>
+								<?php esc_html_e( 'Throttle connections by rotating through all your connected mailboxes instead of using only the Active one.', 'emerge-mail' ); ?>
 							</label>
 						</fieldset>
 					</td>

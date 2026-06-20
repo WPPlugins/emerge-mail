@@ -11,18 +11,13 @@ class Orchestrator {
 	/**
 	 * How long to skip a connection after it logs an error. Successful sends
 	 * clear `last_error`/`last_error_at`, so this only suppresses retries on
-	 * connections that are still in a known-bad state.
+	 * connections that are still in a known-bad state. Errors here are most
+	 * often provider quota/rate-limit exhaustion, which rarely recovers in
+	 * minutes — so the window is an hour, long enough to ride out a depleted
+	 * quota without permanently sidelining a connection after a transient blip.
+	 * Tunable via the `emerge_mail_connection_cooldown_seconds` filter.
 	 */
-	public const COOLDOWN_AFTER_ERROR = 10 * MINUTE_IN_SECONDS;
-
-	/**
-	 * Bulk-send detection threshold: this many consecutive sends, each less
-	 * than 1 second after the previous, triggers throttle mode (round-robin
-	 * across available connections) when the user has opted in.
-	 */
-	public const BULK_THRESHOLD       = 5;
-	public const BULK_GAP_SECONDS     = 1.0;
-	public const BULK_STATE_TRANSIENT = 'emerge_mail_bulk_state';
+	public const COOLDOWN_AFTER_ERROR = HOUR_IN_SECONDS;
 
 	public function __construct(
 		private readonly Settings $settings,
@@ -33,9 +28,9 @@ class Orchestrator {
 	/**
 	 * Send the message. Picks the Active connection first; on failure (or if
 	 * the Active connection is currently in cooldown), falls through to the
-	 * next-priority connection that isn't in cooldown. When throttle-on-bulk
-	 * is enabled and a burst of sends is detected, the initial pick is taken
-	 * round-robin across all available connections instead.
+	 * next-priority connection that isn't in cooldown. When throttle is
+	 * enabled, the initial pick is taken round-robin across all available
+	 * connections instead, skipping any in cooldown.
 	 *
 	 * Returning a WP_Error lets the caller (Mailer) fall back to WordPress's
 	 * default mail delivery.
@@ -43,7 +38,7 @@ class Orchestrator {
 	 * @return true|\WP_Error
 	 */
 	public function send( Message $message ) {
-		$use_round_robin = $this->settings->is_throttle_enabled() && $this->record_send_and_detect_bulk();
+		$use_round_robin = $this->settings->is_throttle_enabled();
 
 		$tried_ids = array();
 		$errors    = array();
@@ -170,50 +165,6 @@ class Orchestrator {
 	}
 
 	/**
-	 * Updates the bulk-send counter and returns true once a burst is detected.
-	 * Resets the counter whenever a send arrives more than the bulk-gap
-	 * threshold after the previous one.
-	 */
-	private function record_send_and_detect_bulk(): bool {
-		/**
-		 * Filters the inter-message gap (in seconds, fractional allowed) that
-		 * still counts as part of a burst.
-		 *
-		 * @param float $seconds Gap threshold in seconds.
-		 */
-		$gap = (float) apply_filters( 'emerge_mail_bulk_gap_seconds', self::BULK_GAP_SECONDS );
-
-		/**
-		 * Filters how many consecutive in-burst sends trigger throttle mode.
-		 *
-		 * @param int $count Number of sends required to enter throttle mode.
-		 */
-		$threshold = max( 1, (int) apply_filters( 'emerge_mail_bulk_threshold', self::BULK_THRESHOLD ) );
-
-		$state = get_transient( self::BULK_STATE_TRANSIENT );
-		if ( ! is_array( $state ) ) {
-			$state = array(
-				'last_at' => 0.0,
-				'count'   => 0,
-			);
-		}
-
-		$now  = microtime( true );
-		$prev = (float) ( $state['last_at'] ?? 0 );
-
-		if ( $prev > 0 && ( $now - $prev ) < $gap ) {
-			$state['count'] = (int) ( $state['count'] ?? 0 ) + 1;
-		} else {
-			$state['count'] = 1;
-		}
-		$state['last_at'] = $now;
-
-		set_transient( self::BULK_STATE_TRANSIENT, $state, 5 * MINUTE_IN_SECONDS );
-
-		return $state['count'] >= $threshold;
-	}
-
-	/**
 	 * Attempt to send via a single connection, including the auth-expired
 	 * refresh-and-retry recovery path. Fires `emerge_mail_after_send_attempt`
 	 * once per call, regardless of which branch the attempt took.
@@ -300,6 +251,16 @@ class Orchestrator {
 		}
 		$this->connections->mark_used( $id );
 		$this->connections->clear_error( $id );
+
+		// A successful send is proof the connection works, so lift any sticky
+		// `expired` state (e.g. an API key that was rotated/whitelisted and now
+		// validates again). Without this, a connection parked as `expired` stays
+		// stuck even after a passing Send-test, since clearing the error alone
+		// doesn't touch status. Only write when it actually changes.
+		$conn = $this->connections->get( $id );
+		if ( is_array( $conn ) && 'active' !== (string) ( $conn['status'] ?? '' ) ) {
+			$this->connections->set_status( $id, 'active' );
+		}
 	}
 
 	private function record_failure( string $id, \WP_Error $error ): \WP_Error {

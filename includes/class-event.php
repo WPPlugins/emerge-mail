@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit;
  * Type naming convention: `category.subcategory[.detail]` dot notation.
  *   - `suppression.*` — a WordPress notification that was suppressed
  *     before reaching wp_mail (core behavior).
+ *   - `send.success` — a message delivered through a connected mailbox.
  *   - `send.error.*` — provider-side failure (quota, auth, network).
  *   - `send.bounce.*` — recipient-side rejection (invalid address,
  *     mailbox full, etc.). Subdivided into `hard`, `soft`, `complaint`.
@@ -32,6 +33,9 @@ final class Event {
 		public readonly string $subject,
 		public readonly ?string $connection_id,
 		public readonly ?string $message_id,
+		public readonly string $provider,
+		public readonly string $mailbox_email,
+		public readonly string $from_email,
 		public readonly array $context,
 	) {}
 
@@ -59,6 +63,9 @@ final class Event {
 			(string) ( $row['subject'] ?? '' ),
 			isset( $row['connection_id'] ) && '' !== $row['connection_id'] ? (string) $row['connection_id'] : null,
 			isset( $row['message_id'] ) && '' !== $row['message_id'] ? (string) $row['message_id'] : null,
+			(string) ( $row['provider'] ?? '' ),
+			(string) ( $row['mailbox_email'] ?? '' ),
+			(string) ( $row['from_email'] ?? '' ),
 			$context,
 		);
 	}

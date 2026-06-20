@@ -12,6 +12,7 @@ class Log_List_Table extends \WP_List_Table {
 
 	private string $type_filter     = '';
 	private string $severity_filter = '';
+	private string $provider_filter = '';
 
 	public function __construct(
 		private readonly Log_Store $store,
@@ -27,12 +28,15 @@ class Log_List_Table extends \WP_List_Table {
 
 	public function get_columns(): array {
 		return array(
-			'cb'         => '<input type="checkbox" />',
-			'created_at' => __( 'Date', 'emerge-mail' ),
-			'severity'   => __( 'Severity', 'emerge-mail' ),
-			'type'       => __( 'Type', 'emerge-mail' ),
-			'to_email'   => __( 'Recipient', 'emerge-mail' ),
-			'subject'    => __( 'Subject', 'emerge-mail' ),
+			'cb'            => '<input type="checkbox" />',
+			'created_at'    => __( 'Date', 'emerge-mail' ),
+			'severity'      => __( 'Severity', 'emerge-mail' ),
+			'type'          => __( 'Type', 'emerge-mail' ),
+			'provider'      => __( 'Provider', 'emerge-mail' ),
+			'mailbox_email' => __( 'Mailbox', 'emerge-mail' ),
+			'from_email'    => __( 'From', 'emerge-mail' ),
+			'to_email'      => __( 'Recipient', 'emerge-mail' ),
+			'subject'       => __( 'Subject', 'emerge-mail' ),
 		);
 	}
 
@@ -41,6 +45,7 @@ class Log_List_Table extends \WP_List_Table {
 			'created_at' => array( 'created_at', true ),
 			'severity'   => array( 'severity', false ),
 			'type'       => array( 'type', false ),
+			'provider'   => array( 'provider', false ),
 		);
 	}
 
@@ -60,6 +65,9 @@ class Log_List_Table extends \WP_List_Table {
 		$this->severity_filter = isset( $_REQUEST['severity'] ) // phpcs:ignore WordPress.Security.NonceVerification
 			? sanitize_key( wp_unslash( (string) $_REQUEST['severity'] ) ) // phpcs:ignore WordPress.Security.NonceVerification
 			: '';
+		$this->provider_filter = isset( $_REQUEST['provider'] ) // phpcs:ignore WordPress.Security.NonceVerification
+			? sanitize_key( wp_unslash( (string) $_REQUEST['provider'] ) ) // phpcs:ignore WordPress.Security.NonceVerification
+			: '';
 
 		$orderby = isset( $_REQUEST['orderby'] ) ? sanitize_key( wp_unslash( (string) $_REQUEST['orderby'] ) ) : 'created_at'; // phpcs:ignore WordPress.Security.NonceVerification
 		$order   = isset( $_REQUEST['order'] ) ? sanitize_key( wp_unslash( (string) $_REQUEST['order'] ) ) : 'desc'; // phpcs:ignore WordPress.Security.NonceVerification
@@ -75,6 +83,9 @@ class Log_List_Table extends \WP_List_Table {
 		}
 		if ( '' !== $this->severity_filter ) {
 			$args['severity'] = $this->severity_filter;
+		}
+		if ( '' !== $this->provider_filter ) {
+			$args['provider'] = $this->provider_filter;
 		}
 
 		$this->items = $this->store->find( $args );
@@ -95,7 +106,7 @@ class Log_List_Table extends \WP_List_Table {
 	}
 
 	/**
-	 * @return array{type?: string, severity?: string}
+	 * @return array{type?: string, severity?: string, provider?: string}
 	 */
 	private function count_args(): array {
 		$args = array();
@@ -104,6 +115,9 @@ class Log_List_Table extends \WP_List_Table {
 		}
 		if ( '' !== $this->severity_filter ) {
 			$args['severity'] = $this->severity_filter;
+		}
+		if ( '' !== $this->provider_filter ) {
+			$args['provider'] = $this->provider_filter;
 		}
 		return $args;
 	}
@@ -169,8 +183,45 @@ class Log_List_Table extends \WP_List_Table {
 	/**
 	 * @param array<string, mixed> $item
 	 */
+	protected function column_provider( $item ): string {
+		$slug = (string) ( $item['provider'] ?? '' );
+		if ( '' === $slug ) {
+			return '<span style="color:#646970;">—</span>';
+		}
+		return esc_html( \Emerge_Mail\Providers\Provider_Factory::display_name( $slug ) );
+	}
+
+	/**
+	 * @param array<string, mixed> $item
+	 */
+	protected function column_mailbox_email( $item ): string {
+		return $this->truncatable( (string) ( $item['mailbox_email'] ?? '' ) );
+	}
+
+	/**
+	 * @param array<string, mixed> $item
+	 */
+	protected function column_from_email( $item ): string {
+		return $this->truncatable( (string) ( $item['from_email'] ?? '' ) );
+	}
+
+	/**
+	 * Render a value that the column CSS truncates to a single line, with a
+	 * title attribute so the full (clipped) string is available on hover.
+	 */
+	private function truncatable( string $val ): string {
+		if ( '' === $val ) {
+			return '<span style="color:#646970;">—</span>';
+		}
+		return sprintf( '<span title="%s">%s</span>', esc_attr( $val ), esc_html( $val ) );
+	}
+
+	/**
+	 * @param array<string, mixed> $item
+	 */
 	protected function column_to_email( $item ): string {
-		return esc_html( (string) ( $item['to_email'] ?? '' ) );
+		$val = (string) ( $item['to_email'] ?? '' );
+		return '' === $val ? '<span style="color:#646970;">—</span>' : esc_html( $val );
 	}
 
 	/**
@@ -238,6 +289,21 @@ class Log_List_Table extends \WP_List_Table {
 					</option>
 				<?php endforeach; ?>
 			</select>
+
+			<?php $providers = $this->store->distinct_providers(); ?>
+			<?php if ( ! empty( $providers ) ) : ?>
+				<label for="emerge-log-provider-filter" class="screen-reader-text">
+					<?php esc_html_e( 'Filter by provider', 'emerge-mail' ); ?>
+				</label>
+				<select name="provider" id="emerge-log-provider-filter">
+					<option value=""><?php esc_html_e( 'All providers', 'emerge-mail' ); ?></option>
+					<?php foreach ( $providers as $slug ) : ?>
+						<option value="<?php echo esc_attr( $slug ); ?>" <?php selected( $this->provider_filter, $slug ); ?>>
+							<?php echo esc_html( \Emerge_Mail\Providers\Provider_Factory::display_name( $slug ) ); ?>
+						</option>
+					<?php endforeach; ?>
+				</select>
+			<?php endif; ?>
 			<?php submit_button( __( 'Filter', 'emerge-mail' ), '', 'filter_action', false ); ?>
 		</div>
 		<?php

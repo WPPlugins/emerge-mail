@@ -4,7 +4,7 @@ Tags: gmail, oauth, smtp, transactional-email, sendgrid
 Requires at least: 6.0
 Tested up to: 7.0
 Requires PHP: 8.1
-Stable tag: 1.3.0
+Stable tag: 1.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -29,20 +29,20 @@ Because the From address is your own authenticated mailbox or verified sender, m
 = Key features =
 
 * **Seven providers** (above), all sharing the same routing, failover, and From-email overrides.
-* **Multiple connections per site** with automatic failover. The Active connection sends first; if it fails, the next available connection is tried, with a 10-minute cooldown on failed connections. Mix-and-match across providers — e.g. SendGrid primary, an SMTP fallback, and a Gmail mailbox as the last-resort backup.
-* **Optional bulk-send throttle**: when a burst of sends is detected, rotate through your connected accounts instead of hammering the Active one.
+* **Multiple connections per site** with automatic failover. The Active connection sends first; if it fails, the next available connection is tried, with a 1-hour cooldown on failed connections. Mix-and-match across providers — e.g. SendGrid primary, an SMTP fallback, and a Gmail mailbox as the last-resort backup.
+* **Optional connection throttle**: rotate through all your connected accounts instead of hammering the Active one.
 * **Per-connection From email override** for verified send-as aliases / verified senders.
 * **Configurable sender defaults**: a custom From name and an opt-in "Reply-To = admin email when sender differs" setting.
 * **Full `wp_mail` compatibility**: To/Cc/Bcc (including from headers), HTML bodies, multipart alternative, attachments, custom headers, RFC 2822 address formats including comma-separated lists and quoted display names, non-UTF-8 charsets.
 * **RFC 2047 encoding** for non-ASCII subjects and display names.
 * **One-click Send test** button per connection.
 * **Email Controls** page: opt-in suppression of WordPress core self-notifications you don't want to receive (comment moderation, automatic updates, new-user registered, etc.) — recorded to the Activity Log instead.
-* **Activity Log** page: unified record of suppressed notifications, provider send errors, and recipient bounces — with type and severity filters, bulk delete, and automatic 30-day pruning.
+* **Activity Log** page: unified record of mail sent through your connections, suppressed notifications, provider send errors, and recipient bounces — with provider, type, and severity filters, Provider / Mailbox / From / Recipient columns, bulk delete, and automatic 10-day pruning.
 * **Bounce classification**: provider-specific error patterns map to a unified `send.bounce.*` / `send.error.*` taxonomy so per-recipient bounces are distinguished from transport outages across all seven providers.
 * **Last-error visibility** per connection and a site-wide admin notice on recent failures.
 * **Automatic hourly token refresh** for OAuth connections (Action Scheduler when available, WP-Cron fallback). API-key connections require no maintenance.
 * **Safe fallback** to default WordPress mail delivery on any failure — the plugin never blocks email.
-* **Extensible via filters**: cooldown, bulk thresholds, HTTP timeouts, token-refresh timing, MIME output, suppression catalog.
+* **Extensible via filters**: cooldown, HTTP timeouts, token-refresh timing, MIME output, suppression catalog.
 
 = How it works =
 
@@ -97,7 +97,7 @@ The plugin returns an error from its `pre_wp_mail` hook, which causes WordPress 
 
 Yes. Connect as many as you like, mixing providers freely — e.g. a SendGrid account, a Gmail mailbox, and an SMTP server as a last-resort fallback. The connection marked **Active** is used first. If a send fails (or the Active connection is in cooldown after a recent error), the plugin automatically falls through to the next available connection. You can switch the Active account at any time from the Connections table.
 
-For high-volume sites, turn on **Bulk sending** in Sender settings to spread bursts of sends across all connected accounts instead of always hitting the Active one.
+For high-volume sites, turn on **Throttle connections** in Sender settings to spread sends across all connected accounts instead of always hitting the Active one.
 
 = Can I override the From email? =
 
@@ -129,7 +129,7 @@ Deleting the plugin from the Plugins screen runs `uninstall.php`, which removes 
 
 == External services ==
 
-To deliver mail, Emerge Mail can communicate with up to eight external services depending on which providers you connect. An optional ninth service (anonymous usage reporting) is **off by default** and only activated when the operator explicitly opts in. By installing and using this plugin you agree to use of these services. Nothing is contacted until you connect at least one provider in the plugin settings — every external call below is gated on the corresponding connection existing or the telemetry toggle being enabled.
+To deliver mail, Emerge Mail can communicate with up to eight external services depending on which providers you connect. By installing and using this plugin you agree to use of these services. Nothing is contacted until you connect at least one provider in the plugin settings — every external call below is gated on the corresponding connection existing.
 
 = 1. Emerge OAuth service (emerge.redigit.net) =
 
@@ -247,59 +247,59 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 
 1. Connections table with Active radio, per-row From email override, last-error column, Send test and Disconnect actions.
 2. Connect Gmail / Connect Microsoft buttons with provider logos.
-3. Sender settings: From name, Reply-To, Bulk sending, and From header options.
+3. Sender settings: From name, Reply-To, Throttle connections, and From header options.
 4. Email Controls: opt-in suppression of WordPress core admin/editor self-notifications.
 5. Activity Log: suppressed notifications, provider send errors, and recipient bounces in one table with type and severity filters.
 6. Site-wide admin notice surfaced when a connection has failed recently.
 
 == Changelog ==
 
+= 1.4.0 =
+* New: the Activity Log is now a single log of all mail activity — successful sends through your connections are recorded alongside suppressions, send errors, and bounces.
+* New: Provider, Mailbox, and From columns on the log, plus a Provider filter dropdown. Each row is self-contained (provider/mailbox/from are stored on the row, so it survives connection deletion).
+* New: `emerge_mail_log_sends` filter (default on) to disable logging of successful sends on high-volume sites.
+* New: Reconnect on an Expired API-key connection now re-validates the saved key in place and reactivates it if valid — no need to re-paste an unchanged key when the failure was external (e.g. a provider IP allowlist).
+* Changed: "Bulk sending" renamed to "Throttle connections" — when on, sends always rotate across all connected accounts instead of only after a detected burst. Burst detection (and the `emerge_mail_bulk_threshold` / `emerge_mail_bulk_gap_seconds` filters) removed; cooldown connections are still skipped. Existing setting carries over.
+* Changed: post-error connection cooldown raised from 10 minutes to 1 hour to better absorb provider quota/rate limits. Still tunable via `emerge_mail_connection_cooldown_seconds`.
+* Changed: default log retention lowered from 30 days to 10 days, since successful sends grow the table much faster. Still tunable via `emerge_mail_log_retention_days`.
+* Changed: send-error/bounce logging and the bounce classifier are now standard (no longer behind the `EMERGE_MAIL_PRO` gate, which has been removed along with the `emerge_mail_pro_enabled` filter).
+* Fix: a successful send (including Send test) now clears a stuck "Expired" status back to "Active" — previously a connection stayed Expired even after the credential was fixed and test mail went through.
+* Fix: the dashboard failure notice now names the provider and auth type (e.g. "Gmail (OAuth)") so failures are unambiguous when multiple connections share an email.
+* Removed: the "Other admin notices" catch-all in Email Controls (and its `emerge_mail_suppress_other_admin` filter). It could suppress emails sent solely to the admin address — including admin-initiated password resets — so it was too risky to keep. The specific, safe suppression checkboxes remain.
+
 = 1.3.0 =
-* New: SendGrid provider (REST `/v3/mail/send`, Bearer auth). Paste a v3 API key with Mail Send permission and a verified From email.
-* New: Mailgun provider (REST `/v3/{domain}/messages`, Basic auth). Paste a private API key, sending domain, and region (US or EU).
-* New: Amazon SES provider (REST `/v2/email/outbound-emails`, Sigv4 signing — no AWS SDK dependency). Paste an IAM access key + secret with `ses:SendEmail` permission and the verified region.
-* New: Brevo provider (REST `/v3/smtp/email`, `api-key` header).
-* New: Generic SMTP provider via WordPress's bundled PHPMailer — works with any SMTP server (host SMTP, Amazon SES SMTP, Postmark SMTP, Fastmail, mailcow, etc.).
-* New: per-provider connect forms inline on the settings screen. Credentials are validated against the provider's API before being persisted; bad keys never reach the encrypted store.
-* Changed: failover and bulk-throttle now mix-and-match across OAuth and API-key providers freely (e.g. SendGrid primary with a Gmail fallback). Same Connections table, same Send-test action, same per-connection From email override.
-* Changed: bounce classifier extended with provider-specific patterns for the five new providers — SES `MessageRejected` / `DailyQuotaExceeded` / `Throttling` / `AccountSendingPaused`, SendGrid sender-not-verified, Mailgun sandbox/free-tier, Brevo `credits_exhausted` / `rate_limit_reached`, SMTP RFC 5321 reply codes (550 5.1.x, 552 5.2.2, 421). Per-recipient bounces stay distinguishable from transport outages across every provider.
-* Changed: the token-refresh scheduler skips API-key connections (no token to refresh). The orchestrator marks an API-key connection `expired` on 401/403 instead of attempting the OAuth refresh-and-retry path that doesn't apply.
+* New: SendGrid, Mailgun, Amazon SES (Sigv4, no AWS SDK), Brevo, and Generic SMTP (PHPMailer) providers.
+* New: per-provider connect forms — credentials are validated against the provider before being persisted.
+* Changed: failover and throttle mix-and-match freely across OAuth and API-key providers.
+* Changed: bounce classifier extended with provider-specific patterns for all five new providers.
+* Changed: token-refresh scheduler skips API-key connections; they're marked `expired` on 401/403.
 
 = 1.2.0 =
-* New: Status column on the connections list. Surfaces "Active", "Cooldown (Xm)" (connection currently skipped by the orchestrator after a recent error), and "Expired" (token refresh failed) so the failover-eligibility of each mailbox is visible at a glance.
-* New: Reconnect action on expired connections. One click re-runs the OAuth flow for the same provider and upserts tokens in place, putting the mailbox back into the failover pool without re-adding it from scratch.
-* Fix: connections settings form failed with "The link you followed has expired" on sites that also had Emerge Campaigns installed. Both plugins were registering admin_init handlers that triggered on any POST containing `emerge_save_settings`, so one plugin's nonce check would short-circuit the other's form submit. Both plugins' admin handlers are now scoped to their own admin pages.
-* Changed: all form-submit triggers and nonce actions renamed from the generic `emerge_*` prefix to `emerge_mail_*`. Specifically: `emerge_save_settings` → `emerge_mail_save_settings`, `emerge_save_email_controls` → `emerge_mail_save_email_controls`, `emerge_disconnect` → `emerge_mail_disconnect`, `emerge_test_send` → `emerge_mail_test_send`, and the matching nonce action strings. Two-plugin sites no longer share any handler-trigger key names with Emerge Campaigns.
+* New: Status column on the connections list (Active / Cooldown / Expired).
+* New: Reconnect action on expired connections — re-runs OAuth and upserts tokens in place.
+* Fix: settings form "link expired" error on sites also running Emerge Campaigns; admin handlers are now page-scoped.
+* Changed: form-submit triggers and nonce actions renamed from `emerge_*` to `emerge_mail_*` to avoid collisions.
 
 = 1.1.0 =
-* New: "Other admin notices" catch-all in Email Controls. When enabled, suppresses any email sent solely to the Administration Email Address that isn't already covered by a specific filter (WooCommerce order notifications, security alerts, backup reports, etc.). Use the `emerge_mail_suppress_other_admin` filter to whitelist specific messages.
-* New: unified Activity Log replaces the Suppression Log. Stores suppressed notifications, provider send errors, and synchronous recipient bounces in one table with type and severity filters.
-* New (pro): synchronous bounce detection. Provider errors from Gmail/Microsoft Graph that indicate recipient-side rejection (invalid address, mailbox full, user unknown) are classified and logged as `send.bounce.*` events.
-* New (pro): provider send-error logging. Quota-exceeded, auth-expired, and other provider failures are logged as `send.error.*` events.
-* New: `emerge_mail_event_logged` action — fires after each log entry. Subscribers receive a hydrated `Event` DTO and can filter by type prefix (`$event->type_starts_with('send.bounce.hard.')`).
-* New: `emerge_mail_after_send_attempt` action — fires once per mailbox attempt with the connection id, message, and outcome. Useful for third-party logging integrations.
-* New: pro feature gate via the `EMERGE_MAIL_PRO` constant (and `emerge_mail_pro_enabled` filter). All pro features route through `Pro_Gate::is_enabled()`.
-* Changed: `wp_mail()` return value now reflects the failure type. Transport-side failures (provider quota, auth expired, provider 5xx, network blip — classified as `send.error.*`) fall back to WordPress's default mail delivery, preserving the multi-provider / multi-filter fallback chain the previous version relied on. Recipient-side failures (invalid address, mailbox full, user unknown — classified as `send.bounce.*`) return `false`, since no transport can rescue them — callers like Emerge Campaigns and contact-form plugins can detect and record the failure. The fallback is also preserved for the "no mailbox configured yet" case. Override the default via the new `emerge_mail_fallback_on_failure` filter (4th param is the classified event type).
-* Changed: the "Emerge Mail: connection failure" admin notice is now scoped to the WordPress Dashboard and the Plugins screen. It no longer leaks into every other plugin's admin pages.
-* Schema: table renamed from `emerge_suppression_log` to `emerge_mail_event_log`. Added `severity`, `connection_id`, `message_id` columns. Existing suppression rows and settings migrated in place on first boot.
+* New: "Other admin notices" catch-all suppression in Email Controls (`emerge_mail_suppress_other_admin` filter).
+* New: unified Activity Log replaces the Suppression Log (suppressions, send errors, bounces in one table).
+* New (pro): synchronous bounce detection and provider send-error logging (`send.bounce.*` / `send.error.*`).
+* New: `emerge_mail_event_logged` and `emerge_mail_after_send_attempt` actions; pro gate via `EMERGE_MAIL_PRO`.
+* Changed: `wp_mail()` return reflects failure type — transport errors fall back to default mail, recipient bounces return `false` (`emerge_mail_fallback_on_failure` filter).
+* Changed: connection-failure admin notice scoped to Dashboard and Plugins screens.
+* Schema: `emerge_suppression_log` renamed to `emerge_mail_event_log` with new columns; migrated in place.
 
 = 1.0.0 =
 * Initial release.
-* OAuth connections to Gmail and to all Microsoft account types (personal Outlook/Hotmail/Live and Microsoft 365 work/school).
-* Multiple mailboxes per site with active-first routing and automatic failover (with per-connection cooldown after errors).
-* Optional bulk-send throttle that rotates connections during detected bursts.
-* Per-connection From email override for verified send-as aliases.
-* Configurable Sender settings: custom From name (defaults to site title), opt-in Reply-To-to-admin-email when the sender differs, ignore plugin-set From header.
-* Full `wp_mail` mapping: attachments, Cc/Bcc from headers, multipart alternative, comma-separated address lists with quoted display names, non-UTF-8 charsets, RFC 2047 header encoding.
-* Send-test button per connection.
-* Email Controls page: suppress eight WordPress core admin/editor self-notifications.
-* Suppression Log custom table with WP list-table UI, type filter, bulk delete, and daily 30-day pruning.
-* Per-connection failure visibility on the settings screen plus a site-wide admin notice on recent failures.
-* Hourly token maintenance via Action Scheduler (WP-Cron fallback).
-* Safe fallback to default WordPress mail delivery on any provider failure.
-* Filter hooks for cooldown duration, bulk thresholds, HTTP timeouts and request args, token-refresh timing, final MIME output, Microsoft saveToSentItems, suppression catalog, and log retention.
+* OAuth connections to Gmail and all Microsoft account types.
+* Multiple mailboxes with active-first routing, automatic failover, and per-connection cooldown.
+* Optional throttle that rotates connections, per-connection From override, configurable Sender settings.
+* Full `wp_mail` mapping (attachments, Cc/Bcc, multipart, address lists, non-UTF-8, RFC 2047).
+* Send-test per connection; Email Controls page; Suppression Log with 30-day pruning.
+* Hourly token maintenance (Action Scheduler / WP-Cron); safe fallback to default mail.
+* Filter hooks for cooldown, HTTP timeouts, token refresh, MIME output, suppression catalog, and log retention.
 
 == Upgrade Notice ==
 
-= 1.0.0 =
-Initial release.
+= 1.4.0 =
+"Bulk sending" becomes "Throttle connections" (rotates across all mailboxes when on). The Activity Log now records successful sends too, with Provider/Mailbox/From columns and a provider filter; default retention drops to 10 days (override via emerge_mail_log_retention_days). The unsafe "Other admin notices" catch-all is removed. Adds a database column migration on upgrade.
