@@ -26,15 +26,16 @@ class Send_Logger {
 	) {}
 
 	public function register(): void {
-		add_action( 'emerge_mail_after_send_attempt', array( $this, 'on_attempt' ), 10, 3 );
+		add_action( 'emerge_mail_after_send_attempt', array( $this, 'on_attempt' ), 10, 4 );
 	}
 
 	/**
 	 * @param string         $connection_id Mailbox used for this attempt (may be '').
 	 * @param Message        $message       Composed message.
 	 * @param true|\WP_Error $result        Outcome.
+	 * @param string         $message_id    Provider message id on success ('' otherwise).
 	 */
-	public function on_attempt( string $connection_id, Message $message, $result ): void {
+	public function on_attempt( string $connection_id, Message $message, $result, string $message_id = '' ): void {
 		$is_success = ( true === $result );
 		if ( ! $is_success && ! is_wp_error( $result ) ) {
 			return;
@@ -69,6 +70,11 @@ class Send_Logger {
 			}
 		}
 
+		// Caller-supplied correlation token (X-Emerge-Mail-Ref / Message-ID), if
+		// any. Stored on the row so an async webhook bounce can echo it back to
+		// the consumer after correlating to this send by provider message id.
+		$client_ref = $message->client_ref();
+
 		if ( $is_success ) {
 			$type     = Send_Event_Types::SENT;
 			$severity = Log_Store::SEVERITY_INFO;
@@ -85,6 +91,9 @@ class Send_Logger {
 				$context['data'] = $data;
 			}
 		}
+		if ( '' !== $client_ref ) {
+			$context['client_ref'] = $client_ref;
+		}
 
 		$this->log_store->record(
 			$type,
@@ -93,10 +102,57 @@ class Send_Logger {
 			$context,
 			$severity,
 			'' !== $connection_id ? $connection_id : null,
-			null,
+			// Provider message id — stored (not shown as a column) so a future
+			// webhook receiver can map async bounce/complaint events back to
+			// this row by the id the provider assigned at send time.
+			'' !== $message_id ? $message_id : null,
 			$provider,
 			$mailbox,
 			$from
 		);
+
+		// A synchronous recipient bounce (the provider rejected the address at
+		// send time) is still a bounce — broadcast it through the same action as
+		// async webhook bounces so consumers handle both identically. Provider-
+		// side transport errors (`send.error.*`) are not recipient bounces and
+		// are deliberately excluded.
+		if ( ! $is_success && str_starts_with( $type, 'send.bounce.' ) ) {
+			Bounce_Event::dispatch(
+				array(
+					'email'         => $to_email,
+					'disposition'   => self::disposition_for( $type ),
+					'type'          => $type,
+					'provider'      => $provider,
+					'message_id'    => $message_id,
+					'client_ref'    => $client_ref,
+					'subject'       => $message->subject,
+					'mailbox'       => $mailbox,
+					'from'          => $from,
+					'reason'        => (string) $result->get_error_message(),
+					'connection_id' => '' !== $connection_id ? $connection_id : null,
+					'event'         => (string) $result->get_error_code(),
+					'source'        => 'send',
+					'correlated'    => '' !== $connection_id,
+				)
+			);
+		}
+	}
+
+	/**
+	 * Map an event-log bounce type to its coarse disposition. The classifier
+	 * may return granular subtypes (e.g. `send.bounce.hard.user_unknown`), so
+	 * match by prefix rather than exact constant.
+	 */
+	private static function disposition_for( string $type ): string {
+		if ( Send_Event_Types::BOUNCE_COMPLAINT === $type ) {
+			return 'complaint';
+		}
+		if ( str_starts_with( $type, 'send.bounce.hard' ) ) {
+			return 'hard';
+		}
+		if ( str_starts_with( $type, 'send.bounce.soft' ) ) {
+			return 'soft';
+		}
+		return '';
 	}
 }

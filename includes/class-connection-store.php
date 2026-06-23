@@ -9,8 +9,8 @@ defined( 'ABSPATH' ) || exit;
  */
 class Connection_Store {
 
-	public const OPTION_CONNECTIONS = 'emerge_connections_enc';
-	public const OPTION_RR_CURSOR   = 'emerge_rr_cursor';
+	public const OPTION_CONNECTIONS = 'emerge_mail_connections_enc';
+	public const OPTION_RR_CURSOR   = 'emerge_mail_rr_cursor';
 
 	public function __construct(
 		private readonly Settings $settings,

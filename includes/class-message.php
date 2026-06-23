@@ -33,6 +33,40 @@ class Message {
 	) {}
 
 	/**
+	 * Case-insensitive lookup of a custom header carried on the message
+	 * (everything except the reserved From/To/Cc/Bcc/Reply-To/Subject/
+	 * Content-Type lines, which become typed fields). Returns '' when absent.
+	 */
+	public function header( string $name ): string {
+		foreach ( $this->headers as $key => $value ) {
+			if ( 0 === strcasecmp( (string) $key, $name ) ) {
+				return (string) $value;
+			}
+		}
+		return '';
+	}
+
+	/**
+	 * The caller-supplied correlation reference for this message, if any. A
+	 * consumer plugin that wants to map an async bounce back to its own record
+	 * can set one of these headers on the wp_mail() call:
+	 *
+	 *   - `X-Emerge-Mail-Ref`  — a dedicated, side-effect-free token (preferred);
+	 *   - `Message-ID`         — the message's RFC 5322 id (used as a fallback).
+	 *
+	 * Emerge Mail stores whichever is present on the send-log row and echoes it
+	 * back verbatim on the `emerge_mail_bounce_received` action as `client_ref`,
+	 * regardless of whether the underlying provider preserves it on the wire.
+	 */
+	public function client_ref(): string {
+		$ref = trim( $this->header( 'X-Emerge-Mail-Ref' ) );
+		if ( '' !== $ref ) {
+			return $ref;
+		}
+		return trim( $this->header( 'Message-ID' ) );
+	}
+
+	/**
 	 * @param array<string, mixed> $atts wp_mail args.
 	 */
 	public static function from_wp_mail( array $atts ): self {
@@ -76,10 +110,10 @@ class Message {
 		$custom_from    = sanitize_email( (string) ( $connection['from_email'] ?? '' ) );
 		$effective_from = '' !== $custom_from ? $custom_from : $conn_email;
 		$site_name      = trim( (string) get_bloginfo( 'name' ) );
-		$configured     = trim( (string) get_option( 'emerge_from_name', '' ) );
+		$configured     = trim( (string) get_option( Settings::OPTION_FROM_NAME, '' ) );
 		$display_name   = '' !== $configured ? $configured : $site_name;
 		$admin_email    = sanitize_email( (string) get_option( 'admin_email' ) );
-		$reply_to_admin = (bool) get_option( 'emerge_reply_to_admin', false );
+		$reply_to_admin = (bool) get_option( Settings::OPTION_REPLY_TO_ADMIN, false );
 
 		$from = $this->from;
 		if ( null === $from && '' !== $effective_from ) {

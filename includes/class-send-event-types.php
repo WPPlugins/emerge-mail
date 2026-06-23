@@ -35,6 +35,12 @@ class Send_Event_Types {
 	public const BOUNCE_SOFT_MAILBOX_FULL      = 'send.bounce.soft.mailbox_full';
 	public const BOUNCE_COMPLAINT              = 'send.bounce.complaint';
 
+	// Generic hard/soft buckets used for asynchronous provider webhook
+	// bounces, where the report tells us permanent-vs-temporary but not the
+	// precise sub-reason the synchronous classifier can infer.
+	public const BOUNCE_HARD = 'send.bounce.hard';
+	public const BOUNCE_SOFT = 'send.bounce.soft';
+
 	/**
 	 * @return array<string, array{category: string, label: string, severity: string}>
 	 */
@@ -112,6 +118,16 @@ class Send_Event_Types {
 				'category' => self::CAT_SEND_BOUNCE,
 				'label'    => __( 'Recipient marked as spam', 'emerge-mail' ),
 				'severity' => Log_Store::SEVERITY_ERROR,
+			),
+			self::BOUNCE_HARD                     => array(
+				'category' => self::CAT_SEND_BOUNCE,
+				'label'    => __( 'Bounce — hard (permanent)', 'emerge-mail' ),
+				'severity' => Log_Store::SEVERITY_ERROR,
+			),
+			self::BOUNCE_SOFT                     => array(
+				'category' => self::CAT_SEND_BOUNCE,
+				'label'    => __( 'Bounce — soft (temporary)', 'emerge-mail' ),
+				'severity' => Log_Store::SEVERITY_WARNING,
 			),
 		);
 	}

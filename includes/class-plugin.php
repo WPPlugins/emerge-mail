@@ -27,6 +27,7 @@ final class Plugin {
 		require_once EMERGE_MAIL_PATH . 'includes/class-oauth-client.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-connection-store.php';
 		require_once EMERGE_MAIL_PATH . 'includes/interface-mail-provider.php';
+		require_once EMERGE_MAIL_PATH . 'includes/interface-webhook-provider.php';
 		require_once EMERGE_MAIL_PATH . 'includes/abstract-mail-provider.php';
 		require_once EMERGE_MAIL_PATH . 'includes/abstract-api-key-provider.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-message.php';
@@ -45,12 +46,14 @@ final class Plugin {
 		require_once EMERGE_MAIL_PATH . 'includes/class-event.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-log-store.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-send-event-types.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-bounce-event.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-suppression-manager.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-log-list-table.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-usage-reporter.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-admin.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-bounce-classifier.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-send-logger.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-webhook-controller.php';
 	}
 
 	public function boot(): void {
@@ -66,10 +69,11 @@ final class Plugin {
 		( new Mailer( $settings, $orchestrator ) )->register();
 		( new Token_Scheduler( $settings, $connections, $providers ) )->register();
 		( new Suppression_Manager( $settings, $log_store ) )->register();
-		( new Usage_Reporter( $settings ) )->register();
+		( new Usage_Reporter( $settings, $log_store ) )->register();
 		( new Admin( $settings, $connections, $oauth, $orchestrator, $log_store ) )->register();
 
 		( new Send_Logger( $log_store, new Bounce_Classifier(), $connections ) )->register();
+		( new Webhook_Controller( $providers, $log_store, $connections ) )->register();
 
 		add_action( Log_Store::HOOK_PRUNE, array( $log_store, 'prune' ) );
 
@@ -78,7 +82,19 @@ final class Plugin {
 	}
 
 	private function maybe_run_migrations(): void {
-		$stored = (string) get_option( Settings::OPTION_DB_VERSION, '0' );
+		// The namespaced db-version option is absent on (a) fresh installs —
+		// already handled by on_activation(), which writes it — and (b) pre-1.5.0
+		// sites still using the bare `emerge_` footprint names. For (b), rename
+		// every option/cron footprint to the `emerge_mail_` prefix in place
+		// before reading the version, so the db-version key itself migrates and
+		// the gated migrations below see the true prior version.
+		$stored = get_option( Settings::OPTION_DB_VERSION, false );
+		if ( false === $stored ) {
+			self::migrate_footprint_names();
+			$stored = get_option( Settings::OPTION_DB_VERSION, false );
+		}
+		$stored = ( false === $stored ) ? '0' : (string) $stored;
+
 		if ( version_compare( $stored, EMERGE_MAIL_VERSION, '<' ) ) {
 			Log_Store::create_table();
 
@@ -89,8 +105,79 @@ final class Plugin {
 				$this->migrate_suppressions_option();
 			}
 
+			// 1.5.0: the daily usage report is now derived from the Activity
+			// Log instead of a dedicated counter option. Drop the orphaned
+			// option so it doesn't linger in wp_options. Gated on < 1.5.0 so
+			// sites on 1.4.0 (which still wrote the counter) get cleaned.
+			if ( version_compare( $stored, '1.5.0', '<' ) ) {
+				delete_option( 'emerge_usage_counters' );
+			}
+
 			update_option( Settings::OPTION_DB_VERSION, EMERGE_MAIL_VERSION, false );
 		}
+	}
+
+	/**
+	 * One-time rename of the plugin's public footprints from the bare `emerge_`
+	 * prefix to `emerge_mail_`, so they can't collide with sibling "emerge"
+	 * plugins (e.g. Campaigns) or third-party plugins. Renames wp_options in
+	 * place — connections, the encryption key, settings, the round-robin cursor,
+	 * the usage cursor, and the webhook secret all carry over — and clears the
+	 * old recurring cron hooks (the schedulers re-register the new names on
+	 * `init`). Idempotent: every step is guarded, so a half-finished run (e.g.
+	 * interrupted by a fatal) simply resumes on the next load.
+	 */
+	private static function migrate_footprint_names(): void {
+		$option_renames = array(
+			'emerge_encryption_key'     => Settings::OPTION_ENC_KEY,
+			'emerge_throttle_bulk'      => Settings::OPTION_THROTTLE_BULK,
+			'emerge_ignore_from'        => Settings::OPTION_IGNORE_FROM,
+			'emerge_from_name'          => Settings::OPTION_FROM_NAME,
+			'emerge_reply_to_admin'     => Settings::OPTION_REPLY_TO_ADMIN,
+			'emerge_suppressions'       => Settings::OPTION_SUPPRESSIONS,
+			'emerge_connections_enc'    => Connection_Store::OPTION_CONNECTIONS,
+			'emerge_rr_cursor'          => Connection_Store::OPTION_RR_CURSOR,
+			'emerge_usage_last_sent_at' => Usage_Reporter::OPTION_LAST_SENT,
+			'emerge_webhook_secret'     => Webhook_Controller::OPTION_SECRET,
+			// Rename the db-version key LAST: until it lands under the new name,
+			// maybe_run_migrations() still sees "not migrated" and re-runs this,
+			// so an interrupted rename is self-healing.
+			'emerge_db_version'         => Settings::OPTION_DB_VERSION,
+		);
+		foreach ( $option_renames as $old => $new ) {
+			self::rename_option( $old, $new );
+		}
+
+		// WP-Cron / Action Scheduler recurring events keyed by the old hook
+		// names. Clear them; Token_Scheduler and Usage_Reporter re-register
+		// under the new hook names on `init` (both schedule() calls are no-ops
+		// when an entry already exists).
+		foreach ( array( 'emerge_maintain_tokens', 'emerge_usage_report' ) as $old_hook ) {
+			wp_clear_scheduled_hook( $old_hook );
+			if ( function_exists( 'as_unschedule_all_actions' ) ) {
+				as_unschedule_all_actions( $old_hook, array(), 'emerge-mail' );
+			}
+		}
+	}
+
+	/**
+	 * Move a single wp_options row from $old to $new, preserving its value and
+	 * non-autoloaded storage. No-op when the old key is absent; never clobbers
+	 * an existing value already under the new key.
+	 */
+	private static function rename_option( string $old, string $new ): void {
+		if ( $old === $new ) {
+			return;
+		}
+		$sentinel = '__emerge_mail_absent__';
+		$value    = get_option( $old, $sentinel );
+		if ( $sentinel === $value ) {
+			return;
+		}
+		if ( $sentinel === get_option( $new, $sentinel ) ) {
+			update_option( $new, $value, false );
+		}
+		delete_option( $old );
 	}
 
 	/**
@@ -129,6 +216,12 @@ final class Plugin {
 			require_once EMERGE_MAIL_PATH . 'includes/class-log-store.php';
 		}
 		Log_Store::create_table();
+		// Reactivating a pre-1.5.0 install (deactivate → update files →
+		// reactivate) must rename the bare `emerge_` footprints here, before we
+		// stamp the namespaced db-version below — otherwise boot() would see the
+		// new version key already present and skip the rename, orphaning the
+		// encryption key and stored connections.
+		self::migrate_footprint_names();
 		update_option( Settings::OPTION_DB_VERSION, EMERGE_MAIL_VERSION, false );
 		if ( ! wp_next_scheduled( Log_Store::HOOK_PRUNE ) ) {
 			wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', Log_Store::HOOK_PRUNE );

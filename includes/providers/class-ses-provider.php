@@ -4,6 +4,7 @@ namespace Emerge_Mail\Providers;
 
 use Emerge_Mail\Abstract_Api_Key_Provider;
 use Emerge_Mail\Message;
+use Emerge_Mail\Webhook_Provider_Interface;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -25,10 +26,115 @@ defined( 'ABSPATH' ) || exit;
  * idempotent). Auth/region/permissions errors surface here before the
  * connection is saved.
  */
-class SES_Provider extends Abstract_Api_Key_Provider {
+class SES_Provider extends Abstract_Api_Key_Provider implements Webhook_Provider_Interface {
 
 	public function get_provider_id(): string {
 		return 'ses';
+	}
+
+	/**
+	 * SES reports bounces and complaints through Amazon SNS, not a plain
+	 * webhook. The operator subscribes our endpoint URL to an SNS topic that
+	 * SES publishes to. SNS posts a `text/plain` JSON envelope, so we read the
+	 * raw body rather than the parsed JSON params, and the actual SES event is
+	 * a JSON string nested in the envelope's `Message`.
+	 *
+	 * Two envelope types matter:
+	 *  - `SubscriptionConfirmation` — confirm once by GETting `SubscribeURL`
+	 *    (SSRF-guarded to AWS hosts). No bounce events to emit.
+	 *  - `Notification` — the SES Bounce/Complaint/Delivery event.
+	 *
+	 * The SES event's `mail.messageId` matches the MessageId we store at send,
+	 * so bounces correlate to the original row. Identity notifications and
+	 * configuration-set event destinations are both handled (notificationType
+	 * vs eventType).
+	 *
+	 * @return array<int, array{email: string, disposition: string, message_id: string, reason: string, event: string}>
+	 */
+	public function parse_webhook( \WP_REST_Request $request ): array {
+		$envelope = json_decode( (string) $request->get_body(), true );
+		if ( ! is_array( $envelope ) ) {
+			return array();
+		}
+
+		$type = (string) ( $envelope['Type'] ?? '' );
+		if ( 'SubscriptionConfirmation' === $type ) {
+			$this->confirm_sns_subscription( (string) ( $envelope['SubscribeURL'] ?? '' ) );
+			return array();
+		}
+		if ( 'Notification' !== $type ) {
+			return array();
+		}
+
+		$event = json_decode( (string) ( $envelope['Message'] ?? '' ), true );
+		if ( ! is_array( $event ) ) {
+			return array();
+		}
+
+		$kind = (string) ( $event['notificationType'] ?? $event['eventType'] ?? '' );
+		$mid  = (string) ( $event['mail']['messageId'] ?? '' );
+		$out  = array();
+
+		if ( 'Bounce' === $kind && isset( $event['bounce'] ) && is_array( $event['bounce'] ) ) {
+			$bounce      = $event['bounce'];
+			$bounce_type = (string) ( $bounce['bounceType'] ?? '' );
+			// SES: 'Permanent' is a hard bounce; 'Transient' / 'Undetermined'
+			// are temporary.
+			$disposition = ( 'Permanent' === $bounce_type ) ? 'hard' : 'soft';
+			$subtype     = (string) ( $bounce['bounceSubType'] ?? '' );
+			foreach ( (array) ( $bounce['bouncedRecipients'] ?? array() ) as $r ) {
+				if ( ! is_array( $r ) ) {
+					continue;
+				}
+				$email = (string) ( $r['emailAddress'] ?? '' );
+				if ( '' === $email ) {
+					continue;
+				}
+				$out[] = array(
+					'email'       => $email,
+					'disposition' => $disposition,
+					'message_id'  => $mid,
+					'reason'      => (string) ( $r['diagnosticCode'] ?? $subtype ),
+					'event'       => 'Bounce/' . $bounce_type,
+				);
+			}
+		} elseif ( 'Complaint' === $kind && isset( $event['complaint'] ) && is_array( $event['complaint'] ) ) {
+			$complaint = $event['complaint'];
+			$reason    = (string) ( $complaint['complaintFeedbackType'] ?? '' );
+			foreach ( (array) ( $complaint['complainedRecipients'] ?? array() ) as $r ) {
+				if ( ! is_array( $r ) ) {
+					continue;
+				}
+				$email = (string) ( $r['emailAddress'] ?? '' );
+				if ( '' === $email ) {
+					continue;
+				}
+				$out[] = array(
+					'email'       => $email,
+					'disposition' => 'complaint',
+					'message_id'  => $mid,
+					'reason'      => $reason,
+					'event'       => 'Complaint',
+				);
+			}
+		}
+
+		return $out;
+	}
+
+	/**
+	 * Confirm an SNS HTTPS subscription by fetching its one-time SubscribeURL.
+	 * SSRF-guarded: only ever request genuine AWS SNS confirmation URLs.
+	 */
+	private function confirm_sns_subscription( string $subscribe_url ): void {
+		if ( '' === $subscribe_url ) {
+			return;
+		}
+		$host = (string) wp_parse_url( $subscribe_url, PHP_URL_HOST );
+		if ( '' === $host || ! preg_match( '/(^|\.)amazonaws\.com$/i', $host ) ) {
+			return;
+		}
+		wp_remote_get( $subscribe_url, array( 'timeout' => 15 ) );
 	}
 
 	public function send( array $connection, Message $message ) {

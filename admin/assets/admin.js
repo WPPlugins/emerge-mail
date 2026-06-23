@@ -132,6 +132,78 @@
 		} );
 	}
 
+	function bindScriptToggles() {
+		var buttons = document.querySelectorAll( '[data-emerge-toggle-script]' );
+		if ( ! buttons.length ) {
+			return;
+		}
+		Array.prototype.forEach.call( buttons, function ( btn ) {
+			var labelEl   = btn.querySelector( '.emerge-toggle-label' );
+			var iconEl    = btn.querySelector( '.dashicons' );
+			var showLabel = btn.getAttribute( 'data-emerge-show-label' ) || ( labelEl ? labelEl.textContent.trim() : '' );
+			var hideLabel = btn.getAttribute( 'data-emerge-hide-label' ) || showLabel;
+			var showIcon  = btn.getAttribute( 'data-emerge-show-icon' ) || '';
+			var hideIcon  = btn.getAttribute( 'data-emerge-hide-icon' ) || showIcon;
+			btn.addEventListener( 'click', function () {
+				var target = document.getElementById( btn.getAttribute( 'data-emerge-toggle-script' ) );
+				if ( ! target ) {
+					return;
+				}
+				// Drive state off aria-expanded, not the inline display value:
+				// once shown we set display to '' (not a sentinel), so reading
+				// display back can't reliably tell shown from hidden.
+				var expanded = ( 'true' !== btn.getAttribute( 'aria-expanded' ) );
+				target.style.display = expanded ? '' : 'none';
+				btn.setAttribute( 'aria-expanded', expanded ? 'true' : 'false' );
+				if ( labelEl ) {
+					labelEl.textContent = expanded ? hideLabel : showLabel;
+				}
+				if ( iconEl && showIcon && hideIcon ) {
+					iconEl.classList.remove( showIcon, hideIcon );
+					iconEl.classList.add( expanded ? hideIcon : showIcon );
+				}
+			} );
+		} );
+	}
+
+	function bindCopyButtons() {
+		var buttons = document.querySelectorAll( '[data-emerge-copy-target]' );
+		if ( ! buttons.length ) {
+			return;
+		}
+		Array.prototype.forEach.call( buttons, function ( btn ) {
+			btn.addEventListener( 'click', function () {
+				var target = document.getElementById( btn.getAttribute( 'data-emerge-copy-target' ) );
+				if ( ! target ) {
+					return;
+				}
+				var value = target.value;
+				var done = function () {
+					var original = btn.getAttribute( 'title' );
+					btn.classList.add( 'updated-message' );
+					btn.setAttribute( 'title', 'Copied' );
+					window.setTimeout( function () {
+						btn.classList.remove( 'updated-message' );
+						if ( original ) {
+							btn.setAttribute( 'title', original );
+						}
+					}, 1500 );
+				};
+				if ( window.navigator && window.navigator.clipboard ) {
+					window.navigator.clipboard.writeText( value ).then( done, function () {
+						target.select();
+						document.execCommand( 'copy' );
+						done();
+					} );
+				} else {
+					target.select();
+					document.execCommand( 'copy' );
+					done();
+				}
+			} );
+		} );
+	}
+
 	if ( document.readyState === 'loading' ) {
 		document.addEventListener( 'DOMContentLoaded', function () {
 			bindDisconnectConfirm();
@@ -139,6 +211,8 @@
 			bindConnectFormToggles();
 			bindOAuthPopupLaunchers();
 			bindOAuthCompletionListener();
+			bindScriptToggles();
+			bindCopyButtons();
 		} );
 	} else {
 		bindDisconnectConfirm();
@@ -146,5 +220,7 @@
 		bindConnectFormToggles();
 		bindOAuthPopupLaunchers();
 		bindOAuthCompletionListener();
+		bindScriptToggles();
+		bindCopyButtons();
 	}
 } )();

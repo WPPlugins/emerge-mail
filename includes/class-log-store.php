@@ -128,15 +128,16 @@ class Log_Store {
 		global $wpdb;
 		$table = self::table_name();
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $table from $wpdb->prefix + literal.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix + literal; no user input.
 		$pending = (int) $wpdb->get_var(
 			"SELECT COUNT(*) FROM {$table} WHERE type LIKE 'comments.%' OR type LIKE 'updates.%' OR type LIKE 'user_account.%' OR type LIKE 'new_user.%'"
 		);
+		// phpcs:enable
 		if ( $pending <= 0 ) {
 			return;
 		}
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; the UPDATE has no user input.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; the UPDATE has no user input.
 		$wpdb->query(
 			"UPDATE {$table}
 			 SET type = CONCAT('suppression.', type)
@@ -145,6 +146,7 @@ class Log_Store {
 			    OR type LIKE 'user_account.%'
 			    OR type LIKE 'new_user.%'"
 		);
+		// phpcs:enable
 	}
 
 	public static function drop_table(): void {
@@ -248,14 +250,15 @@ class Log_Store {
 		$params[]           = $per_page;
 		$params[]           = $offset;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; $orderby is restricted via allowlist; $order is 'ASC'/'DESC'; user params bound via prepare.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; $orderby restricted via allowlist; $order is 'ASC'/'DESC'; $where + user params bound via prepare (placeholders live inside the interpolated $where, so the static count looks off).
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT * FROM {$table} WHERE {$where} ORDER BY {$orderby} {$order} LIMIT %d OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				"SELECT * FROM {$table} WHERE {$where} ORDER BY {$orderby} {$order} LIMIT %d OFFSET %d",
 				$params
 			),
 			ARRAY_A
 		);
+		// phpcs:enable
 		return is_array( $rows ) ? $rows : array();
 	}
 
@@ -271,10 +274,11 @@ class Log_Store {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; $where is a static '1=1' in this branch.
 			return (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} WHERE {$where}" );
 		}
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; user params bound via prepare.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; placeholders live inside the interpolated $where, so the static check sees none; user params bound via prepare.
 		return (int) $wpdb->get_var(
-			$wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE {$where}", $params ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE {$where}", $params )
 		);
+		// phpcs:enable
 	}
 
 	/**
@@ -325,6 +329,73 @@ class Log_Store {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; no user input.
 		$rows = $wpdb->get_col( "SELECT DISTINCT provider FROM {$table} WHERE provider <> '' ORDER BY provider ASC" );
 		return is_array( $rows ) ? array_map( 'strval', $rows ) : array();
+	}
+
+	/**
+	 * Aggregate successful sends in the window (since, until], grouped by the
+	 * connection identity (provider + mailbox + from). Feeds the daily usage
+	 * report, which used to read a dedicated counter option — now it's derived
+	 * straight from the log's `send.success` rows.
+	 *
+	 * @return array<int, array{provider: string, mailbox_email: string, from_email: string, count: int}>
+	 */
+	public function aggregate_sends( int $since, int $until ): array {
+		global $wpdb;
+		$table = self::table_name();
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; values bound via prepare.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT provider, mailbox_email, from_email, COUNT(*) AS cnt
+				 FROM {$table}
+				 WHERE type = %s AND created_at > %d AND created_at <= %d
+				 GROUP BY provider, mailbox_email, from_email",
+				Send_Event_Types::SENT,
+				$since,
+				$until
+			),
+			ARRAY_A
+		);
+		// phpcs:enable
+		if ( ! is_array( $rows ) ) {
+			return array();
+		}
+		return array_map(
+			static function ( $r ): array {
+				return array(
+					'provider'      => (string) ( $r['provider'] ?? '' ),
+					'mailbox_email' => (string) ( $r['mailbox_email'] ?? '' ),
+					'from_email'    => (string) ( $r['from_email'] ?? '' ),
+					'count'         => (int) ( $r['cnt'] ?? 0 ),
+				);
+			},
+			$rows
+		);
+	}
+
+	/**
+	 * Find the most recent successful-send row carrying a given provider
+	 * message id. Used to correlate an inbound webhook bounce back to the
+	 * original send so the bounce row inherits its connection / subject /
+	 * mailbox / from. Returns null when there's no match.
+	 *
+	 * @return array<string, mixed>|null
+	 */
+	public function find_by_message_id( string $message_id ): ?array {
+		if ( '' === $message_id ) {
+			return null;
+		}
+		global $wpdb;
+		$table = self::table_name();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; values bound via prepare.
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT * FROM {$table} WHERE message_id = %s AND type = %s ORDER BY id DESC LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$message_id,
+				Send_Event_Types::SENT
+			),
+			ARRAY_A
+		);
+		return is_array( $row ) ? $row : null;
 	}
 
 	public function delete( int $id ): int {

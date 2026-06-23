@@ -172,9 +172,20 @@ class Orchestrator {
 	 * @param array<string, mixed> $connection
 	 * @return true|\WP_Error
 	 */
+	/**
+	 * Provider message id from the most recent successful send via
+	 * try_one_inner(). Captured here because try_one_inner() returns a plain
+	 * `true` (the send loop only cares about success/failure), but the action
+	 * below needs the id so logging can correlate the row to later
+	 * provider webhooks (bounce/complaint events keyed by message id).
+	 */
+	private string $last_send_message_id = '';
+
 	private function try_one( array $connection, Message $message ) {
 		$id     = (string) ( $connection['id'] ?? '' );
 		$result = $this->try_one_inner( $connection, $message, $id );
+
+		$message_id = ( true === $result ) ? $this->last_send_message_id : '';
 
 		/**
 		 * Fires after each send attempt against a specific mailbox. The
@@ -186,8 +197,10 @@ class Orchestrator {
 		 * @param string         $connection_id Mailbox the attempt ran against.
 		 * @param Message        $message       Composed message that was sent.
 		 * @param true|\WP_Error $result        Outcome of the attempt.
+		 * @param string         $message_id    Provider-assigned message id on
+		 *                                      success (empty string otherwise).
 		 */
-		do_action( 'emerge_mail_after_send_attempt', $id, $message, $result );
+		do_action( 'emerge_mail_after_send_attempt', $id, $message, $result, $message_id );
 
 		return $result;
 	}
@@ -205,6 +218,8 @@ class Orchestrator {
 			return $this->record_failure( $id, new \WP_Error( 'emerge_no_provider', __( 'Mail provider not available.', 'emerge-mail' ) ) );
 		}
 
+		$this->last_send_message_id = '';
+
 		$valid = $provider->validate( $connection );
 		if ( is_wp_error( $valid ) ) {
 			$this->connections->set_status( $id, 'expired' );
@@ -215,6 +230,7 @@ class Orchestrator {
 
 		$result = $provider->send( $connection, $for_send );
 		if ( ! is_wp_error( $result ) ) {
+			$this->last_send_message_id = (string) ( $result['provider_message_id'] ?? '' );
 			$this->record_success( $id );
 			return true;
 		}
@@ -234,6 +250,7 @@ class Orchestrator {
 				$updated = $this->connections->update_tokens( $connection, $refreshed );
 				$retry   = $provider->send( $updated, $for_send );
 				if ( ! is_wp_error( $retry ) ) {
+					$this->last_send_message_id = (string) ( $retry['provider_message_id'] ?? '' );
 					$this->record_success( $id );
 					return true;
 				}

@@ -108,8 +108,8 @@ class Admin {
 		);
 		add_submenu_page(
 			self::PAGE_SLUG,
-			__( 'Email Controls', 'emerge-mail' ),
-			__( 'Email Controls', 'emerge-mail' ),
+			__( 'Email Settings', 'emerge-mail' ),
+			__( 'Email Settings', 'emerge-mail' ),
 			'manage_options',
 			self::PAGE_SLUG_CONTROLS,
 			array( $this, 'render_email_controls' )
@@ -130,7 +130,7 @@ class Admin {
 		}
 		// Scope to our own admin pages so we don't fire on POSTs/GETs from
 		// unrelated plugin admin screens.
-		if ( ! isset( $_GET['page'] ) || ! str_starts_with( (string) wp_unslash( $_GET['page'] ), 'emerge-mail' ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( ! isset( $_GET['page'] ) || ! str_starts_with( sanitize_text_field( wp_unslash( $_GET['page'] ) ), 'emerge-mail' ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 			return;
 		}
 
@@ -183,7 +183,7 @@ class Admin {
 			$id = sanitize_text_field( wp_unslash( $_GET['emerge_mail_disconnect'] ) );
 			check_admin_referer( 'emerge_mail_disconnect_' . $id );
 			$this->connections->delete( $id );
-			set_transient( 'emerge_admin_success', __( 'Connection removed.', 'emerge-mail' ), 30 );
+			set_transient( 'emerge_mail_admin_success', __( 'Connection removed.', 'emerge-mail' ), 30 );
 			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
 			exit;
 		}
@@ -207,7 +207,7 @@ class Admin {
 				? array_map( 'strval', wp_unslash( $_POST['emerge_suppress'] ) ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validated against allowlist in Settings::update().
 				: array();
 			$this->settings->update( array( 'suppressions' => (array) $raw ) );
-			set_transient( 'emerge_admin_success', __( 'Email controls updated.', 'emerge-mail' ), 30 );
+			set_transient( 'emerge_mail_admin_success', __( 'Email controls updated.', 'emerge-mail' ), 30 );
 			wp_safe_redirect( add_query_arg( 'updated', '1', admin_url( 'admin.php?page=' . self::PAGE_SLUG_CONTROLS ) ) );
 			exit;
 		}
@@ -233,7 +233,7 @@ class Admin {
 				if ( ! empty( $ids ) ) {
 					$deleted = $this->log_store->delete_many( $ids );
 					set_transient(
-						'emerge_admin_success',
+						'emerge_mail_admin_success',
 						sprintf(
 							/* translators: %d: number of log entries deleted */
 							_n( '%d log entry deleted.', '%d log entries deleted.', $deleted, 'emerge-mail' ),
@@ -258,7 +258,7 @@ class Admin {
 
 			if ( is_wp_error( $result ) ) {
 				set_transient(
-					'emerge_admin_error',
+					'emerge_mail_admin_error',
 					sprintf(
 						/* translators: %s: error message */
 						__( 'Test email failed: %s', 'emerge-mail' ),
@@ -268,7 +268,7 @@ class Admin {
 				);
 			} else {
 				set_transient(
-					'emerge_admin_success',
+					'emerge_mail_admin_success',
 					sprintf(
 						/* translators: %s: recipient email address */
 						__( 'Test email sent to %s.', 'emerge-mail' ),
@@ -289,7 +289,7 @@ class Admin {
 			return;
 		}
 
-		foreach ( array( 'emerge_admin_error', 'emerge_admin_success' ) as $key ) {
+		foreach ( array( 'emerge_mail_admin_error', 'emerge_mail_admin_success' ) as $key ) {
 			$msg = get_transient( $key );
 			if ( ! $msg ) {
 				continue;
@@ -321,14 +321,14 @@ class Admin {
 	private function handle_recheck( string $id ): void {
 		$connection = $this->connections->get( $id );
 		if ( ! $connection ) {
-			set_transient( 'emerge_admin_error', __( 'Connection not found.', 'emerge-mail' ), 30 );
+			set_transient( 'emerge_mail_admin_error', __( 'Connection not found.', 'emerge-mail' ), 30 );
 			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
 			exit;
 		}
 
 		$provider = (string) ( $connection['provider'] ?? '' );
 		if ( 'oauth' === \Emerge_Mail\Providers\Provider_Factory::auth_type( $provider ) ) {
-			set_transient( 'emerge_admin_error', __( 'Use Reconnect to sign in again for this provider.', 'emerge-mail' ), 30 );
+			set_transient( 'emerge_mail_admin_error', __( 'Use Reconnect to sign in again for this provider.', 'emerge-mail' ), 30 );
 			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
 			exit;
 		}
@@ -336,7 +336,7 @@ class Admin {
 		$factory      = new \Emerge_Mail\Providers\Provider_Factory( $this->settings, $this->oauth );
 		$provider_obj = $factory->make( $provider );
 		if ( null === $provider_obj ) {
-			set_transient( 'emerge_admin_error', __( 'Provider not available.', 'emerge-mail' ), 30 );
+			set_transient( 'emerge_mail_admin_error', __( 'Provider not available.', 'emerge-mail' ), 30 );
 			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
 			exit;
 		}
@@ -347,7 +347,7 @@ class Admin {
 			// and leave the status as-is (still expired).
 			$this->connections->set_error( $id, $result->get_error_message() );
 			set_transient(
-				'emerge_admin_error',
+				'emerge_mail_admin_error',
 				sprintf(
 					/* translators: %s: provider-specific validation error */
 					__( 'Key check failed: %s', 'emerge-mail' ),
@@ -361,17 +361,17 @@ class Admin {
 
 		$this->connections->set_status( $id, 'active' );
 		$this->connections->clear_error( $id );
-		set_transient( 'emerge_admin_success', __( 'Connection re-checked and reactivated.', 'emerge-mail' ), 30 );
+		set_transient( 'emerge_mail_admin_success', __( 'Connection re-checked and reactivated.', 'emerge-mail' ), 30 );
 		wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
 		exit;
 	}
 
 	private function handle_connect_api_key(): void {
-		$provider = isset( $_POST['provider'] )
-			? sanitize_key( wp_unslash( (string) $_POST['provider'] ) )
-			: '';
+		// Nonce verified by the caller (check_admin_referer in handle_actions()).
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Verified in caller.
+		$provider = isset( $_POST['provider'] ) ? sanitize_key( wp_unslash( (string) $_POST['provider'] ) ) : '';
 		if ( ! \Emerge_Mail\Providers\Provider_Factory::is_api_key_provider( $provider ) ) {
-			set_transient( 'emerge_admin_error', __( 'Unknown provider.', 'emerge-mail' ), 30 );
+			set_transient( 'emerge_mail_admin_error', __( 'Unknown provider.', 'emerge-mail' ), 30 );
 			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
 			exit;
 		}
@@ -380,27 +380,25 @@ class Admin {
 		// hidden from the connect UI must also be rejected here, otherwise
 		// a hand-crafted POST could bypass the policy.
 		if ( ! \Emerge_Mail\Providers\Provider_Factory::is_available( $provider ) ) {
-			set_transient( 'emerge_admin_error', __( 'That provider is not available on this site.', 'emerge-mail' ), 30 );
+			set_transient( 'emerge_mail_admin_error', __( 'That provider is not available on this site.', 'emerge-mail' ), 30 );
 			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
 			exit;
 		}
 
-		$label = isset( $_POST['label'] )
-			? sanitize_text_field( wp_unslash( (string) $_POST['label'] ) )
-			: '';
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce verified in caller.
+		$label = isset( $_POST['label'] ) ? sanitize_text_field( wp_unslash( (string) $_POST['label'] ) ) : '';
 
-		$from_email = isset( $_POST['from_email'] )
-			? sanitize_email( wp_unslash( (string) $_POST['from_email'] ) )
-			: '';
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce verified in caller.
+		$from_email = isset( $_POST['from_email'] ) ? sanitize_email( wp_unslash( (string) $_POST['from_email'] ) ) : '';
 		if ( '' === $from_email ) {
-			set_transient( 'emerge_admin_error', __( 'Please enter a valid From email address.', 'emerge-mail' ), 30 );
+			set_transient( 'emerge_mail_admin_error', __( 'Please enter a valid From email address.', 'emerge-mail' ), 30 );
 			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
 			exit;
 		}
 
 		$credentials = $this->collect_credentials_from_post( $provider );
 		if ( is_wp_error( $credentials ) ) {
-			set_transient( 'emerge_admin_error', $credentials->get_error_message(), 30 );
+			set_transient( 'emerge_mail_admin_error', $credentials->get_error_message(), 30 );
 			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
 			exit;
 		}
@@ -411,7 +409,7 @@ class Admin {
 		$factory = new \Emerge_Mail\Providers\Provider_Factory( $this->settings, $this->oauth );
 		$probe   = $factory->make( $provider );
 		if ( null === $probe ) {
-			set_transient( 'emerge_admin_error', __( 'Provider not available.', 'emerge-mail' ), 30 );
+			set_transient( 'emerge_mail_admin_error', __( 'Provider not available.', 'emerge-mail' ), 30 );
 			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
 			exit;
 		}
@@ -425,7 +423,7 @@ class Admin {
 		$result = $probe->validate( $probe_connection );
 		if ( is_wp_error( $result ) ) {
 			set_transient(
-				'emerge_admin_error',
+				'emerge_mail_admin_error',
 				sprintf(
 					/* translators: %s: provider-specific validation error */
 					__( 'Could not verify connection: %s', 'emerge-mail' ),
@@ -448,7 +446,7 @@ class Admin {
 		);
 
 		set_transient(
-			'emerge_admin_success',
+			'emerge_mail_admin_success',
 			sprintf(
 				/* translators: %s: provider display name (e.g. SendGrid) */
 				__( '%s connection added.', 'emerge-mail' ),
@@ -618,6 +616,38 @@ class Admin {
 			return;
 		}
 		$enabled_keys = $this->settings->get_suppressions();
+
+		// Bounce handling splits by how each connected provider reports:
+		//  - direct-webhook providers (SendGrid/Mailgun/Brevo/SES) share one
+		//    endpoint URL the operator pastes into the provider dashboard;
+		//  - Gmail (OAuth) can't push, so it uses the Apps Script bridge that
+		//    POSTs to the same URL.
+		$emerge_webhook_providers = array();
+		$emerge_gmail_connected   = false;
+		foreach ( $this->connections->all() as $emerge_conn ) {
+			$emerge_slug = (string) ( $emerge_conn['provider'] ?? '' );
+			if ( '' === $emerge_slug ) {
+				continue;
+			}
+			if ( Webhook_Controller::is_direct_webhook( $emerge_slug ) ) {
+				$emerge_webhook_providers[ $emerge_slug ] = \Emerge_Mail\Providers\Provider_Factory::display_name( $emerge_slug );
+			} elseif ( 'gmail' === $emerge_slug ) {
+				$emerge_gmail_connected = true;
+			}
+		}
+
+		$emerge_has_bounce_provider = ! empty( $emerge_webhook_providers ) || $emerge_gmail_connected;
+		$emerge_webhook_url         = $emerge_has_bounce_provider ? Webhook_Controller::url() : '';
+
+		// Apps Script source with the live endpoint URL injected, ready to copy.
+		$emerge_gmail_script = '';
+		if ( $emerge_gmail_connected ) {
+			$emerge_script_tpl = (string) @file_get_contents( EMERGE_MAIL_PATH . 'admin/assets/gmail-bounce-forwarder.gs.txt' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+			if ( '' !== $emerge_script_tpl ) {
+				$emerge_gmail_script = str_replace( '__EMERGE_WEBHOOK_URL__', $emerge_webhook_url, $emerge_script_tpl );
+			}
+		}
+
 		include EMERGE_MAIL_PATH . 'admin/views/email-controls.php';
 	}
 

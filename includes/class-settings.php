@@ -6,13 +6,13 @@ defined( 'ABSPATH' ) || exit;
 
 class Settings {
 
-	public const OPTION_ENC_KEY        = 'emerge_encryption_key';
-	public const OPTION_THROTTLE_BULK  = 'emerge_throttle_bulk';
-	public const OPTION_IGNORE_FROM    = 'emerge_ignore_from';
-	public const OPTION_FROM_NAME      = 'emerge_from_name';
-	public const OPTION_REPLY_TO_ADMIN = 'emerge_reply_to_admin';
-	public const OPTION_SUPPRESSIONS   = 'emerge_suppressions';
-	public const OPTION_DB_VERSION     = 'emerge_db_version';
+	public const OPTION_ENC_KEY        = 'emerge_mail_encryption_key';
+	public const OPTION_THROTTLE_BULK  = 'emerge_mail_throttle_bulk';
+	public const OPTION_IGNORE_FROM    = 'emerge_mail_ignore_from';
+	public const OPTION_FROM_NAME      = 'emerge_mail_from_name';
+	public const OPTION_REPLY_TO_ADMIN = 'emerge_mail_reply_to_admin';
+	public const OPTION_SUPPRESSIONS   = 'emerge_mail_suppressions';
+	public const OPTION_DB_VERSION     = 'emerge_mail_db_version';
 
 	public function get_oauth_base_url(): string {
 		return rtrim( EMERGE_MAIL_OAUTH_BASE_URL, '/' );

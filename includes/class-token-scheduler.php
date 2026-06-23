@@ -11,7 +11,7 @@ defined( 'ABSPATH' ) || exit;
  */
 class Token_Scheduler {
 
-	public const HOOK = 'emerge_maintain_tokens';
+	public const HOOK = 'emerge_mail_maintain_tokens';
 	public const GROUP = 'emerge-mail';
 
 	public function __construct(

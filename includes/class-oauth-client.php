@@ -176,10 +176,10 @@ class OAuth_Client {
 	 */
 	private function finish_oauth( ?string $error_message, ?string $success_message, bool $is_popup ): void {
 		if ( null !== $error_message ) {
-			set_transient( 'emerge_admin_error', $error_message, 30 );
+			set_transient( 'emerge_mail_admin_error', $error_message, 30 );
 		}
 		if ( null !== $success_message ) {
-			set_transient( 'emerge_admin_success', $success_message, 30 );
+			set_transient( 'emerge_mail_admin_success', $success_message, 30 );
 		}
 
 		if ( $is_popup ) {
