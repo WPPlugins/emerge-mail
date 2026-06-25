@@ -83,10 +83,28 @@
 	}
 
 	function bindOAuthCompletionListener() {
+		var reloaded = false;
+		function reloadToSettings() {
+			if ( reloaded ) {
+				return;
+			}
+			reloaded = true;
+			// Reload to surface the success / error transient the callback
+			// stashed during the OAuth round-trip. Strip any stale `?updated=1`
+			// / OAuth params off the URL so the reload lands clean.
+			var url = window.location.pathname + '?' + ( new URLSearchParams( { page: 'emerge-mail' } ).toString() );
+			window.location.replace( url );
+		}
+
+		// Clear any leftover signal so a stale value can't trigger a reload.
+		try { window.localStorage.removeItem( 'emerge-mail-oauth-complete' ); } catch ( e ) {}
+
+		// Fast path: direct postMessage from the popup, when its opener link
+		// survived the OAuth round-trip.
 		window.addEventListener( 'message', function ( event ) {
 			// Same-origin guard: the completion page postMessages with
-			// `location.origin` as the target, so legitimate messages
-			// always carry the matching origin. Anything else is foreign.
+			// `location.origin` as the target, so legitimate messages always
+			// carry the matching origin. Anything else is foreign.
 			if ( event.origin !== window.location.origin ) {
 				return;
 			}
@@ -94,12 +112,18 @@
 			if ( ! data || 'emerge-mail-oauth-complete' !== data.type ) {
 				return;
 			}
-			// Reload to surface the success / error transient the
-			// callback stashed during the OAuth round-trip. Strip any
-			// stale `?updated=1` / OAuth params off the URL so the
-			// reload lands on the clean settings page.
-			var url = window.location.pathname + '?' + ( new URLSearchParams( { page: 'emerge-mail' } ).toString() );
-			window.location.replace( url );
+			reloadToSettings();
+		} );
+
+		// Robust path: the popup writes a same-origin localStorage key, which
+		// fires this `storage` event here even when Cross-Origin-Opener-Policy
+		// has severed window.opener (so postMessage never arrives).
+		window.addEventListener( 'storage', function ( event ) {
+			if ( 'emerge-mail-oauth-complete' !== event.key || ! event.newValue ) {
+				return;
+			}
+			try { window.localStorage.removeItem( 'emerge-mail-oauth-complete' ); } catch ( e ) {}
+			reloadToSettings();
 		} );
 	}
 
@@ -139,11 +163,8 @@
 		}
 		Array.prototype.forEach.call( buttons, function ( btn ) {
 			var labelEl   = btn.querySelector( '.emerge-toggle-label' );
-			var iconEl    = btn.querySelector( '.dashicons' );
 			var showLabel = btn.getAttribute( 'data-emerge-show-label' ) || ( labelEl ? labelEl.textContent.trim() : '' );
 			var hideLabel = btn.getAttribute( 'data-emerge-hide-label' ) || showLabel;
-			var showIcon  = btn.getAttribute( 'data-emerge-show-icon' ) || '';
-			var hideIcon  = btn.getAttribute( 'data-emerge-hide-icon' ) || showIcon;
 			btn.addEventListener( 'click', function () {
 				var target = document.getElementById( btn.getAttribute( 'data-emerge-toggle-script' ) );
 				if ( ! target ) {
@@ -157,10 +178,6 @@
 				btn.setAttribute( 'aria-expanded', expanded ? 'true' : 'false' );
 				if ( labelEl ) {
 					labelEl.textContent = expanded ? hideLabel : showLabel;
-				}
-				if ( iconEl && showIcon && hideIcon ) {
-					iconEl.classList.remove( showIcon, hideIcon );
-					iconEl.classList.add( expanded ? hideIcon : showIcon );
 				}
 			} );
 		} );

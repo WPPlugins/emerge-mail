@@ -15,17 +15,14 @@
 defined( 'ABSPATH' ) || exit;
 
 $emerge_has_connections = ! empty( $connections );
-$emerge_multi           = count( $connections ) > 1;
 
-$emerge_primary_id = '';
-if ( $emerge_has_connections ) {
-	$emerge_min_priority = PHP_INT_MAX;
-	foreach ( $connections as $emerge_conn ) {
-		$emerge_p = (int) ( $emerge_conn['priority'] ?? 0 );
-		if ( $emerge_p < $emerge_min_priority ) {
-			$emerge_min_priority = $emerge_p;
-			$emerge_primary_id   = (string) ( $emerge_conn['id'] ?? '' );
-		}
+// Number of connections the user has enabled (missing flag = enabled). The
+// Throttle toggle only has meaning with two or more in the pool, so it's hidden
+// below that threshold.
+$emerge_enabled_count = 0;
+foreach ( $connections as $emerge_conn ) {
+	if ( false !== ( $emerge_conn['enabled'] ?? true ) ) {
+		++$emerge_enabled_count;
 	}
 }
 
@@ -308,10 +305,13 @@ $emerge_provider_sender_help = array(
 
 		<?php if ( $emerge_has_connections ) : ?>
 			<h2><?php esc_html_e( 'Connections', 'emerge-mail' ); ?></h2>
+			<p class="description">
+				<?php esc_html_e( 'Tick Enabled to include a connection when sending. Unchecked connections are kept but skipped — a quick way to take one out of rotation without disconnecting it. With failover, enabled connections are tried in order; with Throttle on, sends rotate across all enabled connections.', 'emerge-mail' ); ?>
+			</p>
 			<table class="widefat striped">
 				<thead>
 					<tr>
-						<th><?php esc_html_e( 'Active', 'emerge-mail' ); ?></th>
+						<th><?php esc_html_e( 'Enabled', 'emerge-mail' ); ?></th>
 						<th><?php esc_html_e( 'Provider', 'emerge-mail' ); ?></th>
 						<th><?php esc_html_e( 'Email', 'emerge-mail' ); ?></th>
 						<th><?php esc_html_e( 'Status', 'emerge-mail' ); ?></th>
@@ -325,22 +325,16 @@ $emerge_provider_sender_help = array(
 					<?php foreach ( $connections as $emerge_conn ) : ?>
 						<?php
 						$emerge_conn_id    = (string) ( $emerge_conn['id'] ?? '' );
-						$emerge_is_primary = $emerge_conn_id === $emerge_primary_id;
+						$emerge_is_enabled = false !== ( $emerge_conn['enabled'] ?? true );
 						?>
 						<tr>
 							<td>
-								<?php if ( $emerge_multi ) : ?>
-									<label>
-										<input type="radio" name="emerge_primary_id"
-											value="<?php echo esc_attr( $emerge_conn_id ); ?>"
-											<?php checked( $emerge_is_primary ); ?> />
-										<?php if ( $emerge_is_primary ) : ?>
-											<span class="screen-reader-text"><?php esc_html_e( 'Active', 'emerge-mail' ); ?></span>
-										<?php endif; ?>
-									</label>
-								<?php else : ?>
-									<span aria-label="<?php esc_attr_e( 'Active', 'emerge-mail' ); ?>">&#9679;</span>
-								<?php endif; ?>
+								<label>
+									<input type="checkbox" name="emerge_enabled[]"
+										value="<?php echo esc_attr( $emerge_conn_id ); ?>"
+										<?php checked( $emerge_is_enabled ); ?> />
+									<span class="screen-reader-text"><?php esc_html_e( 'Enabled — include this connection when sending', 'emerge-mail' ); ?></span>
+								</label>
 							</td>
 							<td>
 								<?php
@@ -559,6 +553,7 @@ $emerge_provider_sender_help = array(
 						</fieldset>
 					</td>
 				</tr>
+				<?php if ( $emerge_enabled_count >= 2 ) : ?>
 				<tr>
 					<th scope="row"><?php esc_html_e( 'Throttle connections', 'emerge-mail' ); ?></th>
 					<td>
@@ -567,11 +562,17 @@ $emerge_provider_sender_help = array(
 							<label for="emerge_throttle_bulk">
 								<input type="checkbox" id="emerge_throttle_bulk" name="emerge_throttle_bulk" value="1"
 									<?php checked( $throttle_bulk ); ?> />
-								<?php esc_html_e( 'Throttle connections by rotating through all your connected mailboxes instead of using only the Active one.', 'emerge-mail' ); ?>
+								<?php esc_html_e( 'Throttle connections by rotating through all enabled connections instead of always sending through the first one. Use the Enabled checkboxes above to include or exclude specific connections.', 'emerge-mail' ); ?>
 							</label>
 						</fieldset>
 					</td>
 				</tr>
+				<?php elseif ( $throttle_bulk ) : ?>
+					<?php /* Toggle hidden — fewer than two enabled connections, where throttle has no effect. Preserve the saved preference so it returns intact once a second connection is enabled. */ ?>
+				<tr style="display:none;">
+					<td colspan="2"><input type="hidden" name="emerge_throttle_bulk" value="1" /></td>
+				</tr>
+				<?php endif; ?>
 				<tr>
 					<th scope="row"><?php esc_html_e( 'From header', 'emerge-mail' ); ?></th>
 					<td>

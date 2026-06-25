@@ -21,11 +21,22 @@ class Log_Store {
 	public const HOOK_PRUNE             = 'emerge_mail_prune_event_log';
 
 	/**
-	 * Default retention horizon. Lower than a typical log because successful
-	 * sends are now recorded too, so the table grows much faster. Override via
-	 * the `emerge_mail_log_retention_days` filter.
+	 * Default retention horizon for routine rows (sends, soft bounces, errors,
+	 * suppression notices). A debugging/audit window; override via the
+	 * `emerge_mail_log_retention_days` filter. Hard bounces and complaints are
+	 * kept far longer — see BOUNCE_RETENTION_DAYS_DEFAULT.
 	 */
-	public const RETENTION_DAYS_DEFAULT = 10;
+	public const RETENTION_DAYS_DEFAULT = 30;
+
+	/**
+	 * Retention horizon for hard bounces and complaints. These are the
+	 * recipient-suppression signal and a near-permanent fact (an invalid
+	 * mailbox doesn't become valid), so they outlive the general window —
+	 * otherwise a dead address would be retried every general-retention cycle,
+	 * producing repeat bounces that hurt sender reputation. Override via the
+	 * `emerge_mail_bounce_retention_days` filter.
+	 */
+	public const BOUNCE_RETENTION_DAYS_DEFAULT = 365;
 
 	public const SEVERITY_INFO    = 'info';
 	public const SEVERITY_WARNING = 'warning';
@@ -71,7 +82,8 @@ class Log_Store {
 			KEY idx_created (created_at),
 			KEY idx_type (type),
 			KEY idx_severity (severity),
-			KEY idx_provider (provider)
+			KEY idx_provider (provider),
+			KEY idx_to_email (to_email(191))
 		) $charset_collate;";
 
 		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
@@ -398,6 +410,90 @@ class Log_Store {
 		return is_array( $row ) ? $row : null;
 	}
 
+	/**
+	 * Find the most recent successful-send row to a given recipient, optionally
+	 * narrowed by the sending mailbox and original subject. Backs bounce
+	 * correlation for transports that can't round-trip a provider message id —
+	 * notably the Gmail bridge, whose DSNs carry only the recipient, mailbox,
+	 * and original subject. Matching is gated on recipient (+ mailbox when
+	 * known); the subject is a tiebreaker, not a filter, because DSN subject
+	 * parsing is lossy. Returns null when nothing matches — i.e. the bounce is
+	 * for mail we never sent through a connected mailbox.
+	 *
+	 * @return array<string, mixed>|null
+	 */
+	public function find_sent( string $email, string $mailbox = '', string $subject = '' ): ?array {
+		$email = trim( $email );
+		if ( '' === $email ) {
+			return null;
+		}
+		global $wpdb;
+		$table = self::table_name();
+
+		$clauses = array( 'type = %s', 'to_email = %s' );
+		$params  = array( Send_Event_Types::SENT, $email );
+		if ( '' !== $mailbox ) {
+			$clauses[] = 'mailbox_email = %s';
+			$params[]  = $mailbox;
+		}
+		$where = implode( ' AND ', $clauses );
+
+		// Prefer the row whose subject matches the bounced message, then the
+		// most recent send. The subject ranks results; it never excludes them.
+		if ( '' !== $subject ) {
+			$order    = 'ORDER BY ( subject = %s ) DESC, id DESC';
+			$params[] = substr( $subject, 0, 255 );
+		} else {
+			$order = 'ORDER BY id DESC';
+		}
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; $where/$order are generated clause strings; all values bound via prepare.
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT * FROM {$table} WHERE {$where} {$order} LIMIT 1",
+				$params
+			),
+			ARRAY_A
+		);
+		// phpcs:enable
+		return is_array( $row ) ? $row : null;
+	}
+
+	/**
+	 * Whether $email has any logged bounce of one of the given type prefixes.
+	 * Backs the opt-in recipient-suppression check, so it must be cheap — it's
+	 * an existence probe (`SELECT 1 ... LIMIT 1`) on the `to_email` index.
+	 *
+	 * @param array<int, string> $type_prefixes Event-log `type` prefixes, e.g.
+	 *                                          `send.bounce.hard` (matches that
+	 *                                          type and its subtypes).
+	 */
+	public function email_has_bounce( string $email, array $type_prefixes ): bool {
+		$email = trim( $email );
+		if ( '' === $email || empty( $type_prefixes ) ) {
+			return false;
+		}
+		global $wpdb;
+		$table   = self::table_name();
+		$clauses = array();
+		$params  = array( $email );
+		foreach ( $type_prefixes as $prefix ) {
+			$clauses[] = 'type LIKE %s';
+			$params[]  = $wpdb->esc_like( (string) $prefix ) . '%';
+		}
+		$type_where = implode( ' OR ', $clauses );
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; $type_where is generated `type LIKE %s` clauses; all values bound via prepare.
+		$found = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT 1 FROM {$table} WHERE to_email = %s AND ( {$type_where} ) LIMIT 1",
+				$params
+			)
+		);
+		// phpcs:enable
+		return null !== $found;
+	}
+
 	public function delete( int $id ): int {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table; rows are not cached.
@@ -429,18 +525,49 @@ class Log_Store {
 	}
 
 	/**
-	 * Remove rows older than the retention horizon. Default 10 days; override
-	 * via the `emerge_mail_log_retention_days` filter.
+	 * Remove expired rows. Two horizons: hard bounces and complaints (the
+	 * suppression signal) are kept for BOUNCE_RETENTION_DAYS_DEFAULT (365 days,
+	 * `emerge_mail_bounce_retention_days`); everything else for
+	 * RETENTION_DAYS_DEFAULT (30 days, `emerge_mail_log_retention_days`).
 	 */
 	public function prune(): int {
 		global $wpdb;
+		$table = self::table_name();
+
 		/** @var int $days */
 		$days   = (int) apply_filters( 'emerge_mail_log_retention_days', self::RETENTION_DAYS_DEFAULT );
 		$cutoff = time() - max( 1, $days ) * DAY_IN_SECONDS;
-		$table  = self::table_name();
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; cutoff sent through $wpdb->prepare.
-		return (int) $wpdb->query(
-			$wpdb->prepare( "DELETE FROM {$table} WHERE created_at < %d", $cutoff ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		/** @var int $bounce_days */
+		$bounce_days   = (int) apply_filters( 'emerge_mail_bounce_retention_days', self::BOUNCE_RETENTION_DAYS_DEFAULT );
+		$bounce_cutoff = time() - max( 1, $bounce_days ) * DAY_IN_SECONDS;
+
+		$hard_like     = $wpdb->esc_like( Send_Event_Types::BOUNCE_HARD ) . '%';
+		$complaint_like = $wpdb->esc_like( Send_Event_Types::BOUNCE_COMPLAINT ) . '%';
+
+		$deleted = 0;
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; cutoffs and LIKE patterns bound via prepare.
+		// Hard bounces + complaints on the long horizon.
+		$deleted += (int) $wpdb->query(
+			$wpdb->prepare(
+				"DELETE FROM {$table} WHERE created_at < %d AND ( type LIKE %s OR type LIKE %s )",
+				$bounce_cutoff,
+				$hard_like,
+				$complaint_like
+			)
 		);
+		// Everything else on the general horizon.
+		$deleted += (int) $wpdb->query(
+			$wpdb->prepare(
+				"DELETE FROM {$table} WHERE created_at < %d AND NOT ( type LIKE %s OR type LIKE %s )",
+				$cutoff,
+				$hard_like,
+				$complaint_like
+			)
+		);
+		// phpcs:enable
+
+		return $deleted;
 	}
 }

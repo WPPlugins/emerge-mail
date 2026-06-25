@@ -12,6 +12,7 @@ class Settings {
 	public const OPTION_FROM_NAME      = 'emerge_mail_from_name';
 	public const OPTION_REPLY_TO_ADMIN = 'emerge_mail_reply_to_admin';
 	public const OPTION_SUPPRESSIONS   = 'emerge_mail_suppressions';
+	public const OPTION_SUPPRESS_BOUNCED = 'emerge_mail_suppress_bounced';
 	public const OPTION_DB_VERSION     = 'emerge_mail_db_version';
 
 	public function get_oauth_base_url(): string {
@@ -28,6 +29,14 @@ class Settings {
 
 	public function is_reply_to_admin_enabled(): bool {
 		return (bool) get_option( self::OPTION_REPLY_TO_ADMIN, false );
+	}
+
+	/**
+	 * Whether to block sends to recipients with a recorded hard bounce or
+	 * complaint (opt-in; off by default).
+	 */
+	public function is_bounce_suppression_enabled(): bool {
+		return (bool) get_option( self::OPTION_SUPPRESS_BOUNCED, false );
 	}
 
 	/**
@@ -74,6 +83,9 @@ class Settings {
 		}
 		if ( array_key_exists( 'reply_to_admin', $data ) ) {
 			update_option( self::OPTION_REPLY_TO_ADMIN, (bool) $data['reply_to_admin'], false );
+		}
+		if ( array_key_exists( 'suppress_bounced', $data ) ) {
+			update_option( self::OPTION_SUPPRESS_BOUNCED, (bool) $data['suppress_bounced'], false );
 		}
 		if ( array_key_exists( 'from_name', $data ) ) {
 			$from_name = sanitize_text_field( (string) $data['from_name'] );

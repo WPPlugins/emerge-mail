@@ -38,7 +38,10 @@ class Connection_Store {
 	public function list_active(): array {
 		$list = array_filter(
 			$this->all(),
-			static fn( $c ) => ( $c['status'] ?? '' ) === 'active'
+			// Eligible to send = healthy AND user-enabled. A missing `enabled`
+			// flag (pre-1.5.1 rows) counts as enabled, so upgrades don't silently
+			// drop connections out of rotation.
+			static fn( $c ) => ( $c['status'] ?? '' ) === 'active' && false !== ( $c['enabled'] ?? true )
 		);
 		usort(
 			$list,
@@ -195,6 +198,35 @@ class Connection_Store {
 	public function get_primary(): ?array {
 		$active = $this->list_active();
 		return $active[0] ?? null;
+	}
+
+	/**
+	 * Set the user-controlled `enabled` flag across all connections: those whose
+	 * id is in $enabled_ids are enabled, the rest disabled. A disabled connection
+	 * is kept and still shown, but excluded from all sending (failover and
+	 * throttle) regardless of its health status — the way to take a mailbox out
+	 * of rotation without disconnecting it.
+	 *
+	 * @param array<int, string> $enabled_ids
+	 */
+	public function set_enabled( array $enabled_ids ): void {
+		$wanted      = array_flip( array_map( 'strval', $enabled_ids ) );
+		$connections = $this->all();
+		$changed     = false;
+		foreach ( $connections as $ix => $conn ) {
+			$id  = (string) ( $conn['id'] ?? '' );
+			$new = isset( $wanted[ $id ] );
+			$cur = false !== ( $conn['enabled'] ?? true );
+			// Write when the value flips, or when the row predates the flag so
+			// every row ends up with an explicit boolean after the first save.
+			if ( $new !== $cur || ! array_key_exists( 'enabled', $conn ) ) {
+				$connections[ $ix ]['enabled'] = $new;
+				$changed                       = true;
+			}
+		}
+		if ( $changed ) {
+			$this->persist( $connections );
+		}
 	}
 
 	/**
@@ -431,6 +463,9 @@ class Connection_Store {
 			'refresh_token' => (string) ( $row['refresh_token'] ?? '' ),
 			'expiry'        => (int) ( $row['expiry'] ?? 0 ),
 			'status'        => (string) ( $row['status'] ?? 'active' ),
+			// User-controlled inclusion in sending. Defaults to enabled so newly
+			// connected mailboxes participate immediately.
+			'enabled'       => array_key_exists( 'enabled', $row ) ? (bool) $row['enabled'] : true,
 			'priority'      => (int) ( $row['priority'] ?? 0 ),
 			'last_used_at'  => (int) ( $row['last_used_at'] ?? 0 ),
 			'last_error'    => (string) ( $row['last_error'] ?? '' ),

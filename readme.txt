@@ -4,7 +4,7 @@ Tags: gmail, oauth, smtp, transactional-email, sendgrid
 Requires at least: 6.0
 Tested up to: 7.0
 Requires PHP: 8.1
-Stable tag: 1.5.0
+Stable tag: 1.5.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -34,12 +34,14 @@ Most SMTP plugins send and forget. Emerge Mail closes the loop — it captures *
 * **Gmail bounces too.** Gmail can't push webhooks, so Emerge Mail ships a small Google Apps Script that reads "Mail Delivery Subsystem" messages from your mailbox and forwards them to the same endpoint. Setup takes about a minute and installs its own schedule.
 * **Classified automatically** as a hard bounce, soft bounce, or spam complaint, written to the Activity Log, and correlated back to the original message — recipient, subject, mailbox, and From all in one place.
 * **Built for developers.** Every bounce fires an `emerge_mail_bounce_received` action with a clean, uniform payload, so list-hygiene, auto-suppression, or CRM-sync code can react instantly. Set an `X-Emerge-Mail-Ref` header on a send and it's echoed straight back to you on the bounce — on any provider, whether the bounce arrived synchronously at send time or later by webhook.
+* **Optional auto-suppression.** Turn on one checkbox and Emerge Mail stops sending to any address that has hard-bounced or filed a spam complaint — `wp_mail()` returns false and the reason rides the standard `wp_mail_failed` action, so your forms can prompt the user for a working address instead of retrying a dead one.
 
 = Key features =
 
 * **Seven providers** (above), all sharing the same routing, failover, and From-email overrides.
-* **Multiple connections per site** with automatic failover. The Active connection sends first; if it fails, the next available connection is tried, with a 1-hour cooldown on failed connections. Mix-and-match across providers — e.g. SendGrid primary, an SMTP fallback, and a Gmail mailbox as the last-resort backup.
-* **Optional connection throttle**: rotate through all your connected accounts instead of hammering the Active one.
+* **Multiple connections per site** with automatic failover. Enabled connections are tried in order; if one fails, the next is used, with a 1-hour cooldown on failed connections. Mix-and-match across providers — e.g. SendGrid first, an SMTP fallback, and a Gmail mailbox as the last-resort backup.
+* **Enable / disable per connection**: a checkbox to include or exclude any mailbox from sending — failover and throttle both — without disconnecting it.
+* **Optional connection throttle**: rotate across all enabled connections instead of always using the first.
 * **Per-connection From email override** for verified send-as aliases / verified senders.
 * **Configurable sender defaults**: a custom From name and an opt-in "Reply-To = admin email when sender differs" setting.
 * **Full `wp_mail` compatibility**: To/Cc/Bcc (including from headers), HTML bodies, multipart alternative, attachments, custom headers, RFC 2822 address formats including comma-separated lists and quoted display names, non-UTF-8 charsets.
@@ -47,7 +49,7 @@ Most SMTP plugins send and forget. Emerge Mail closes the loop — it captures *
 * **One-click Send test** button per connection.
 * **Email Controls** page: opt-in suppression of WordPress core self-notifications you don't want to receive (comment moderation, automatic updates, new-user registered, etc.) — recorded to the Activity Log instead.
 * **Bounce & complaint tracking** across Gmail, SendGrid, Mailgun, Amazon SES, and Brevo — captured in real time via a single auto-detecting webhook (plus a Gmail Apps Script bridge), classified hard / soft / complaint, correlated to the original send, and exposed to your own code through the `emerge_mail_bounce_received` action.
-* **Activity Log** page: unified record of mail sent through your connections, suppressed notifications, provider send errors, and recipient bounces — with provider, type, and severity filters, Provider / Mailbox / From / Recipient columns, bulk delete, and automatic 10-day pruning.
+* **Activity Log** page: unified record of mail sent through your connections, suppressed notifications, provider send errors, and recipient bounces — with provider, type, and severity filters, Provider / Mailbox / From / Recipient columns, bulk delete, and automatic pruning (30 days by default; hard bounces and complaints kept a year so suppression sticks).
 * **Bounce classification**: provider-specific error patterns map to a unified `send.bounce.*` / `send.error.*` taxonomy so per-recipient bounces are distinguished from transport outages across every provider.
 * **Last-error visibility** per connection and a site-wide admin notice on recent failures.
 * **Automatic hourly token refresh** for OAuth connections (Action Scheduler when available, WP-Cron fallback). API-key connections require no maintenance.
@@ -105,9 +107,9 @@ The plugin returns an error from its `pre_wp_mail` hook, which causes WordPress 
 
 = Can I send from multiple accounts? =
 
-Yes. Connect as many as you like, mixing providers freely — e.g. a SendGrid account, a Gmail mailbox, and an SMTP server as a last-resort fallback. The connection marked **Active** is used first. If a send fails (or the Active connection is in cooldown after a recent error), the plugin automatically falls through to the next available connection. You can switch the Active account at any time from the Connections table.
+Yes. Connect as many as you like, mixing providers freely — e.g. a SendGrid account, a Gmail mailbox, and an SMTP server as a last-resort fallback. Enabled connections are tried in failover order; if a send fails (or a connection is in cooldown after a recent error), the plugin automatically falls through to the next enabled connection. Untick a connection's **Enabled** checkbox in the Connections table to take it out of rotation without disconnecting it.
 
-For high-volume sites, turn on **Throttle connections** in Sender settings to spread sends across all connected accounts instead of always hitting the Active one.
+For high-volume sites, turn on **Throttle connections** in Sender settings to spread sends across all enabled connections instead of always using the first.
 
 = Can I override the From email? =
 
@@ -120,6 +122,10 @@ Yes. Set it in **Sender settings → From name** on the main settings page. Leav
 = Does Emerge Mail track bounces and spam complaints? =
 
 Yes. Open **Emerge Mail → Email Settings → Bounce handling**. For SendGrid, Mailgun, Brevo, and Amazon SES, copy the single webhook URL into your provider's event/webhook settings (SES routes through an SNS topic subscription, which confirms itself automatically). One endpoint serves every provider — Emerge Mail detects which one sent each event from the payload. For Gmail, copy the included Google Apps Script into a new project at script.google.com and run its setup function once; it reads delivery-failure messages from the mailbox and forwards them to the same endpoint on a 15-minute schedule. Every bounce or complaint is classified (hard / soft / complaint) and recorded in the Activity Log, correlated back to the original message.
+
+= Can Emerge Mail stop sending to addresses that keep bouncing? =
+
+Yes — it's opt-in. Tick **Stop sending to addresses that have hard-bounced or filed a spam complaint** under **Email Settings → Bounce handling**. With it on, any `wp_mail()` to a recipient that has a recorded hard bounce or complaint is blocked before it's attempted: `wp_mail()` returns false, and a `WP_Error` with the code `emerge_mail_recipient_suppressed` is passed to WordPress's standard `wp_mail_failed` action so the calling code can read the reason and show it to the user. (See "How do I act on a bounce…" below for the recommended `wp_mail()` pattern.) Soft (temporary) bounces are deliberately not suppressed, so a one-off full mailbox or greylist won't lock anyone out; developers can change the suppressing set with the `emerge_mail_suppression_bounce_types` filter, and the message with `emerge_mail_suppressed_recipient_message`. The list is read live from the Activity Log, where hard bounces and complaints are retained for a year by default (`emerge_mail_bounce_retention_days`) — long after routine log rows are pruned — so suppression persists that long before an address is retried.
 
 = How do I act on a bounce from my own plugin or code? =
 
@@ -264,7 +270,7 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 
 == Screenshots ==
 
-1. Connections table with Active radio, per-row From email override, last-error column, Send test and Disconnect actions.
+1. Connections table with per-connection Enabled checkbox, per-row From email override, last-error column, Send test and Disconnect actions.
 2. Connect Gmail / Connect Microsoft buttons with provider logos.
 3. Sender settings: From name, Reply-To, Throttle connections, and From header options.
 4. Email Controls: opt-in suppression of WordPress core admin/editor self-notifications.
@@ -274,13 +280,20 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 
 == Changelog ==
 
+= 1.5.1 =
+* New: opt-in **delivery suppression** — block `wp_mail()` to addresses that have hard-bounced or complained. Returns false with a `WP_Error` on the standard `wp_mail_failed` action. Off by default; `emerge_mail_suppression_bounce_types` / `emerge_mail_suppressed_recipient_message` filters to tune it.
+* Changed: Connections "Active" radio is now a per-connection **Enabled** checkbox — pull a mailbox out of failover/throttle rotation without disconnecting it.
+* Changed: two-tier log retention — general rows 30 days, hard bounces and complaints 365 days (`emerge_mail_log_retention_days` / `emerge_mail_bounce_retention_days`).
+* Changed: inbound bounces are recorded only when they correlate to a logged send, so the Gmail bridge no longer logs DSNs for mail not sent through Emerge Mail (`emerge_mail_record_uncorrelated_bounces` filter to override).
+* Fix: Throttle toggle is hidden when fewer than two connections are enabled; OAuth popup now closes itself and refreshes the settings page reliably.
+* Misc: `to_email` index added to the event-log table on upgrade.
+
 = 1.5.0 =
-* New: bounce & complaint tracking for SendGrid, Mailgun, Brevo, Amazon SES, and Gmail. A single REST endpoint detects the source from the payload, classifies each event as a hard/soft bounce or complaint, records it in the Activity Log (correlated to the original send), and fires the `emerge_mail_bounce_received` action. Copy the URL from Email Settings → Bounce handling into your provider's dashboard (SES routes through an SNS topic subscription, confirmed automatically). Gmail, which can't push webhooks, uses a provided Google Apps Script that reads bounce messages from the mailbox and forwards them to the same endpoint.
-* New: successful sends store the provider's message id on the log row (not shown as a column) so webhook bounces can map back to the send. Adds a 4th argument to the `emerge_mail_after_send_attempt` action.
-* New: `emerge_mail_bounce_received` fires for synchronous (send-time) rejections as well as async webhooks, with one unified payload — recipient, disposition, type, subject, mailbox, From, provider, reason, and `client_ref`. Set an `X-Emerge-Mail-Ref` (or `Message-ID`) header on wp_mail() and it's echoed back as `client_ref` so you can map a bounce to your own record on any provider.
-* Changed: "Email Controls" is now "Email Settings"; suppression checkboxes sit under a single "Suppress WordPress Admin notifications" heading.
-* Changed: the daily usage report derives its counts from the Activity Log instead of a separate counter option (`emerge_usage_counters`), which is removed. Same data, same cadence.
-* Changed: stored options and scheduled jobs renamed from the bare `emerge_` prefix to `emerge_mail_` (encryption key, connections, settings, webhook secret, cron hooks) to avoid namespace clashes with other plugins. Renamed in place on upgrade — no settings or connections lost.
+* New: bounce & complaint tracking for SendGrid, Mailgun, Brevo, Amazon SES, and Gmail. One REST endpoint classifies each event, records it in the Activity Log (correlated to the send), and fires the `emerge_mail_bounce_received` action. Paste the URL from Email Settings → Bounce handling into your provider (SES via an SNS subscription; Gmail via a provided Apps Script).
+* New: `emerge_mail_bounce_received` fires for both send-time and webhook bounces with one payload — recipient, disposition, type, subject, mailbox, From, provider, reason, and `client_ref`. Set an `X-Emerge-Mail-Ref` (or `Message-ID`) header on wp_mail() to map a bounce back to your own record on any provider.
+* Changed: sends now store the provider message id on the log row for webhook correlation (4th arg to `emerge_mail_after_send_attempt`).
+* Changed: "Email Controls" renamed to "Email Settings".
+* Changed: stored options and cron jobs renamed from the bare `emerge_` prefix to `emerge_mail_` to avoid namespace clashes — migrated in place on upgrade, nothing lost. The daily usage report now derives counts from the Activity Log (`emerge_usage_counters` removed).
 
 = 1.4.0 =
 * New: Activity Log unifies all mail activity — successful sends logged alongside suppressions, send errors, and bounces, with Provider/Mailbox/From columns and a provider filter.
@@ -328,5 +341,5 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 
 == Upgrade Notice ==
 
-= 1.5.0 =
-Adds bounce & complaint tracking for Gmail, SendGrid, Mailgun, Brevo, and Amazon SES, with a new `emerge_mail_bounce_received` action for your own code. Stored options and cron jobs are renamed to the `emerge_mail_` prefix automatically — no settings or connections are lost. No action needed on upgrade.
+= 1.5.1 =
+Adds opt-in delivery suppression (stop sending to hard-bounced/complained addresses, off by default), per-connection Enabled checkboxes, and two-tier log retention. No action needed on upgrade.

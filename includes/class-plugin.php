@@ -42,6 +42,7 @@ final class Plugin {
 		require_once EMERGE_MAIL_PATH . 'includes/providers/class-provider-factory.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-orchestrator.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-mailer.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-recipient-suppressor.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-token-scheduler.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-event.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-log-store.php';
@@ -65,8 +66,9 @@ final class Plugin {
 		$providers    = new Providers\Provider_Factory( $settings, $oauth );
 		$orchestrator = new Orchestrator( $settings, $connections, $providers );
 		$log_store    = new Log_Store();
+		$suppressor   = new Recipient_Suppressor( $settings, $log_store );
 
-		( new Mailer( $settings, $orchestrator ) )->register();
+		( new Mailer( $settings, $orchestrator, $suppressor ) )->register();
 		( new Token_Scheduler( $settings, $connections, $providers ) )->register();
 		( new Suppression_Manager( $settings, $log_store ) )->register();
 		( new Usage_Reporter( $settings, $log_store ) )->register();

@@ -7,6 +7,9 @@ defined( 'ABSPATH' ) || exit;
 
 $emerge_definitions = Emerge_Mail\Suppression_Manager::definitions();
 $emerge_enabled_map = array_flip( $enabled_keys );
+$emerge_log_url     = admin_url( 'admin.php?page=' . Emerge_Mail\Admin::PAGE_SLUG_LOG );
+$emerge_log_link    = '<a href="' . esc_url( $emerge_log_url ) . '">' . esc_html__( 'Activity Log', 'emerge-mail' ) . '</a>';
+$emerge_link_kses   = array( 'a' => array( 'href' => array() ) );
 ?>
 <div class="wrap">
 	<h1><?php esc_html_e( 'Email Settings', 'emerge-mail' ); ?></h1>
@@ -17,9 +20,13 @@ $emerge_enabled_map = array_flip( $enabled_keys );
 		<h2><?php esc_html_e( 'Suppress WordPress Admin notifications', 'emerge-mail' ); ?></h2>
 		<p class="description">
 			<?php
-			esc_html_e(
-				'Suppress WordPress notifications sent to you as the site admin or post editor. Each checkbox you tick stops that notification from being sent and records it in the Activity Log instead. End-user notifications such as password resets are not listed here — users need those.',
-				'emerge-mail'
+			echo wp_kses(
+				sprintf(
+					/* translators: %s: link to the Activity Log page, text "Activity Log". */
+					__( 'Suppress WordPress notifications sent to you as the site admin or post editor. Each checkbox you tick stops that notification from being sent and records it in the %s instead.', 'emerge-mail' ),
+					$emerge_log_link
+				),
+				$emerge_link_kses
 			);
 			?>
 		</p>
@@ -47,26 +54,46 @@ $emerge_enabled_map = array_flip( $enabled_keys );
 			</tbody>
 		</table>
 
+		<h2><?php esc_html_e( 'Bounce handling', 'emerge-mail' ); ?></h2>
+		<p class="description">
+			<?php
+			echo wp_kses(
+				sprintf(
+					/* translators: %s: link to the Activity Log page, text "Activity Log". */
+					__( 'Choose what Emerge Mail does when a recipient hard-bounces or files a spam complaint. Uses locally stored data in the %s.', 'emerge-mail' ),
+					$emerge_log_link
+				),
+				$emerge_link_kses
+			);
+			?>
+		</p>
+		<table class="form-table" role="presentation">
+			<tbody>
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Undeliverable addresses', 'emerge-mail' ); ?></th>
+					<td>
+						<label for="emerge_mail_suppress_bounced">
+							<input type="checkbox"
+								id="emerge_mail_suppress_bounced"
+								name="emerge_mail_suppress_bounced"
+								value="1"
+								<?php checked( $emerge_suppress_bounced ); ?> />
+							<?php esc_html_e( 'Stop sending to addresses that have hard-bounced or filed a spam complaint', 'emerge-mail' ); ?>
+						</label>
+						<p class="description">
+							<?php esc_html_e( 'When on, sending to a recipient with a recorded hard bounce or complaint is blocked: wp_mail() returns false and the reason is passed to the wp_mail_failed action.', 'emerge-mail' ); ?>
+						</p>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+
 		<?php submit_button( __( 'Save changes', 'emerge-mail' ), 'primary', 'emerge_mail_save_email_controls' ); ?>
 	</form>
 
+	<h2><?php esc_html_e( 'Bounce reporting', 'emerge-mail' ); ?></h2>
 	<p class="description">
-		<?php
-		/* translators: %s: link to suppression log */
-		$emerge_retention_text = __( 'Suppressed notifications are kept in the <a href="%s">Activity Log</a> for 10 days.', 'emerge-mail' );
-		printf(
-			wp_kses(
-				$emerge_retention_text,
-				array( 'a' => array( 'href' => array() ) )
-			),
-			esc_url( admin_url( 'admin.php?page=emerge-mail-log' ) )
-		);
-		?>
-	</p>
-
-	<h2><?php esc_html_e( 'Bounce handling', 'emerge-mail' ); ?></h2>
-	<p class="description">
-		<?php esc_html_e( 'Record bounces and spam complaints in the Activity Log. Each one is classified as a hard or soft bounce (or a complaint) and the bounce action fires for downstream consumers.', 'emerge-mail' ); ?>
+		<?php esc_html_e( 'How providers report bounces and spam complaints back to your site. Each one is recorded in the Activity Log, classified as a hard or soft bounce (or a complaint), and the bounce action fires for downstream consumers.', 'emerge-mail' ); ?>
 	</p>
 
 	<?php if ( ! $emerge_has_bounce_provider ) : ?>
@@ -75,11 +102,8 @@ $emerge_enabled_map = array_flip( $enabled_keys );
 		</p>
 	<?php else : ?>
 		<?php
-		$emerge_copy_icon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
-			. '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>'
-			. '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
-		$emerge_copy_svg = array(
-			'svg'  => array(
+		$emerge_icon_kses = array(
+			'svg'    => array(
 				'width'           => true,
 				'height'          => true,
 				'viewbox'         => true,
@@ -91,7 +115,7 @@ $emerge_enabled_map = array_flip( $enabled_keys );
 				'aria-hidden'     => true,
 				'focusable'       => true,
 			),
-			'rect' => array(
+			'rect'   => array(
 				'x'      => true,
 				'y'      => true,
 				'width'  => true,
@@ -99,8 +123,19 @@ $emerge_enabled_map = array_flip( $enabled_keys );
 				'rx'     => true,
 				'ry'     => true,
 			),
-			'path' => array( 'd' => true ),
+			'path'   => array( 'd' => true ),
+			'circle' => array(
+				'cx' => true,
+				'cy' => true,
+				'r'  => true,
+			),
 		);
+		$emerge_copy_icon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
+			. '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>'
+			. '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
+		$emerge_view_icon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
+			. '<path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"></path>'
+			. '<circle cx="12" cy="12" r="3"></circle></svg>';
 		?>
 
 		<?php if ( ! empty( $emerge_webhook_providers ) ) : ?>
@@ -120,7 +155,7 @@ $emerge_enabled_map = array_flip( $enabled_keys );
 					data-emerge-copy-target="emerge-webhook-url"
 					title="<?php esc_attr_e( 'Copy webhook URL', 'emerge-mail' ); ?>"
 					aria-label="<?php esc_attr_e( 'Copy webhook URL', 'emerge-mail' ); ?>">
-					<?php echo wp_kses( $emerge_copy_icon, $emerge_copy_svg ); ?>
+					<?php echo wp_kses( $emerge_copy_icon, $emerge_icon_kses ); ?>
 				</button>
 			</p>
 			<p class="description">
@@ -164,18 +199,16 @@ $emerge_enabled_map = array_flip( $enabled_keys );
 					data-emerge-toggle-script="emerge-gmail-script-wrap"
 					data-emerge-show-label="<?php esc_attr_e( 'View script', 'emerge-mail' ); ?>"
 					data-emerge-hide-label="<?php esc_attr_e( 'Hide script', 'emerge-mail' ); ?>"
-					data-emerge-show-icon="dashicons-visibility"
-					data-emerge-hide-icon="dashicons-hidden"
 					aria-expanded="false"
 					aria-controls="emerge-gmail-script-wrap">
-					<span class="dashicons dashicons-visibility" aria-hidden="true"></span>
+					<?php echo wp_kses( $emerge_view_icon, $emerge_icon_kses ); ?>
 					<span class="emerge-toggle-label"><?php esc_html_e( 'View script', 'emerge-mail' ); ?></span>
 				</button>
 				<button type="button"
 					class="button emerge-script-button"
 					data-emerge-copy-target="emerge-gmail-script">
-					<?php echo wp_kses( $emerge_copy_icon, $emerge_copy_svg ); ?>
-					<?php esc_html_e( 'Copy script', 'emerge-mail' ); ?>
+					<?php echo wp_kses( $emerge_copy_icon, $emerge_icon_kses ); ?>
+					<span><?php esc_html_e( 'Copy script', 'emerge-mail' ); ?></span>
 				</button>
 			</p>
 		<?php endif; ?>

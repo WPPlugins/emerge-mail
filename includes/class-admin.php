@@ -137,12 +137,10 @@ class Admin {
 		if ( isset( $_POST['emerge_mail_save_settings'] ) ) {
 			check_admin_referer( 'emerge_mail_settings' );
 
-			$primary_id = isset( $_POST['emerge_primary_id'] )
-				? sanitize_text_field( wp_unslash( $_POST['emerge_primary_id'] ) )
-				: '';
-			if ( '' !== $primary_id ) {
-				$this->connections->set_primary( $primary_id );
-			}
+			$enabled_ids = isset( $_POST['emerge_enabled'] ) && is_array( $_POST['emerge_enabled'] )
+				? array_map( 'sanitize_text_field', wp_unslash( $_POST['emerge_enabled'] ) )
+				: array();
+			$this->connections->set_enabled( $enabled_ids );
 
 			if ( isset( $_POST['emerge_from_email'] ) && is_array( $_POST['emerge_from_email'] ) ) {
 				$from_raw    = map_deep( wp_unslash( $_POST['emerge_from_email'] ), 'sanitize_text_field' );
@@ -206,8 +204,13 @@ class Admin {
 			$raw = isset( $_POST['emerge_suppress'] ) && is_array( $_POST['emerge_suppress'] )
 				? array_map( 'strval', wp_unslash( $_POST['emerge_suppress'] ) ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validated against allowlist in Settings::update().
 				: array();
-			$this->settings->update( array( 'suppressions' => (array) $raw ) );
-			set_transient( 'emerge_mail_admin_success', __( 'Email controls updated.', 'emerge-mail' ), 30 );
+			$this->settings->update(
+				array(
+					'suppressions'     => (array) $raw,
+					'suppress_bounced' => ! empty( $_POST['emerge_mail_suppress_bounced'] ),
+				)
+			);
+			set_transient( 'emerge_mail_admin_success', __( 'Email settings updated.', 'emerge-mail' ), 30 );
 			wp_safe_redirect( add_query_arg( 'updated', '1', admin_url( 'admin.php?page=' . self::PAGE_SLUG_CONTROLS ) ) );
 			exit;
 		}
@@ -615,7 +618,8 @@ class Admin {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
 		}
-		$enabled_keys = $this->settings->get_suppressions();
+		$enabled_keys           = $this->settings->get_suppressions();
+		$emerge_suppress_bounced = $this->settings->is_bounce_suppression_enabled();
 
 		// Bounce handling splits by how each connected provider reports:
 		//  - direct-webhook providers (SendGrid/Mailgun/Brevo/SES) share one

@@ -14,10 +14,16 @@ defined( 'ABSPATH' ) || exit;
  * by a per-site secret token in the URL. Each provider class parses its own
  * payload shape (via Webhook_Provider_Interface); this controller normalizes
  * the result into:
- *   - an Activity Log bounce row (hard / soft / complaint), correlated back
- *     to the original send by the provider message id where possible, and
+ *   - an Activity Log bounce row (hard / soft / complaint), correlated back to
+ *     the original send (by provider message id, else by recipient + mailbox),
+ *     and
  *   - the `emerge_mail_bounce_received` action for downstream consumers
  *     (e.g. list hygiene / auto-suppression in Emerge Campaigns).
+ *
+ * A bounce is only recorded when it correlates to a logged send — so the Gmail
+ * bridge, which forwards every DSN in the mailbox, can't inject bounces for
+ * mail not sent through Emerge Mail. The `emerge_mail_record_uncorrelated_bounces`
+ * filter restores the record-everything behavior.
  *
  * Verification is a shared URL secret rather than each provider's native
  * signature scheme. It's provider-agnostic (Brevo doesn't sign at all) and
@@ -283,12 +289,38 @@ class Webhook_Controller {
 		};
 		$severity = Send_Event_Types::severity_for( $type );
 
-		// Best-effort correlation, in order of confidence:
-		//  1. the original send row sharing this provider message id (carries
-		//     connection, subject, mailbox, From);
-		//  2. for bridges (Gmail) that can't echo a message id, the connection
-		//     whose mailbox matches the `mailbox` the bridge reported.
+		// Correlate the bounce back to the original send, in order of confidence:
+		//  1. the send row sharing this provider message id (carries connection,
+		//     subject, mailbox, From, client_ref);
+		//  2. otherwise the most recent logged send to this recipient (+ mailbox
+		//     / subject) — covers bridges (Gmail) that can't echo a message id.
 		$origin = '' !== $message_id ? $this->log_store->find_by_message_id( $message_id ) : null;
+		if ( null === $origin ) {
+			$origin = $this->log_store->find_sent(
+				$email,
+				(string) ( $event['mailbox'] ?? '' ),
+				(string) ( $event['subject'] ?? '' )
+			);
+		}
+
+		// Only record bounces for mail we actually sent: require a correlated
+		// send row in the Activity Log. This drops inbox noise the Gmail bridge
+		// forwards (DSNs for messages not sent through Emerge Mail) and stray
+		// posts to the webhook URL. Sites that want every reported bounce can
+		// opt back in via the filter.
+		if ( null === $origin ) {
+			/**
+			 * Whether to record a bounce that can't be correlated to a logged
+			 * send. Default false — uncorrelated bounces are dropped.
+			 *
+			 * @param bool                 $record   Default false.
+			 * @param string               $provider Provider slug.
+			 * @param array<string, mixed> $event    Normalized bounce event.
+			 */
+			if ( ! apply_filters( 'emerge_mail_record_uncorrelated_bounces', false, $provider, $event ) ) {
+				return false;
+			}
+		}
 
 		$connection_id = null;
 		$subject       = '';

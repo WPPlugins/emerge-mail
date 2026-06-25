@@ -192,16 +192,22 @@ class OAuth_Client {
 	}
 
 	/**
-	 * Tiny self-contained HTML page rendered inside the OAuth popup
-	 * after the callback runs. It postMessages the opener (so the
-	 * settings page can reload and pick up the success/error transient
-	 * the callback just set) and closes itself.
+	 * Tiny self-contained HTML page rendered inside the OAuth popup after the
+	 * callback runs. It signals the settings page to reload (so it picks up the
+	 * success/error transient the callback just set) and closes itself.
 	 *
-	 * Falls back gracefully when there's no opener — covers the cases
-	 * where the popup was reopened in a new tab, the opener navigated
-	 * away during the OAuth round-trip, or the user middle-clicked the
-	 * connect button. In those cases the page reloads itself to the
-	 * settings URL so the user still ends up where they expect.
+	 * The reload is signalled two ways for robustness:
+	 *  - `postMessage` to `window.opener` — the fast path, but the opener link
+	 *    is frequently severed by the provider consent screen's
+	 *    Cross-Origin-Opener-Policy, leaving `window.opener` null on return;
+	 *  - a `localStorage` write — a same-origin channel that survives COOP, so
+	 *    the opener tab's `storage` listener reloads even when postMessage can't
+	 *    be delivered.
+	 *
+	 * The page is only ever served in popup mode (the same-window flow redirects
+	 * instead), so it always tries to close itself; if the browser blocks the
+	 * close it leaves the "you can close this window" message rather than
+	 * navigating the popup to the settings page.
 	 */
 	private function render_popup_completion( ?string $error_message, ?string $success_message ): void {
 		$payload    = wp_json_encode(
@@ -211,7 +217,6 @@ class OAuth_Client {
 				'message' => (string) ( $error_message ?? $success_message ?? '' ),
 			)
 		);
-		$fallback   = admin_url( 'admin.php?page=emerge-mail' );
 		$is_success = null === $error_message;
 		$banner     = $is_success
 			? __( 'Connection saved. You can close this window.', 'emerge-mail' )
@@ -242,17 +247,23 @@ class OAuth_Client {
 	<script>
 	( function () {
 		var payload = <?php echo $payload; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wp_json_encode produces JSON-safe output. ?>;
+		// Same-origin signal that survives Cross-Origin-Opener-Policy severing
+		// window.opener: the settings tab listens for this storage event and
+		// reloads. A timestamp guarantees the value changes each run.
+		try {
+			window.localStorage.setItem( 'emerge-mail-oauth-complete', String( Date.now() ) );
+		} catch ( e ) {}
+		// Fast path when the opener link is still intact.
 		try {
 			if ( window.opener && ! window.opener.closed ) {
 				window.opener.postMessage( payload, location.origin );
-				window.close();
-				return;
 			}
 		} catch ( e ) {}
-		// No reachable opener — the user reached this page outside the
-		// popup flow. Send them back to the settings page so the
-		// success/error transient surfaces inline.
-		window.location.replace( <?php echo wp_json_encode( $fallback ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wp_json_encode produces JSON-safe output. ?> );
+		// This page is only served inside a script-opened popup, so close it.
+		// If the browser refuses, the "you can close this window" message stays
+		// on screen — we deliberately don't navigate the popup to the settings
+		// page (that would just show a second copy of the admin in the popup).
+		window.close();
 	} )();
 	</script>
 </body>

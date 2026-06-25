@@ -9,6 +9,7 @@ class Mailer {
 	public function __construct(
 		private readonly Settings $settings,
 		private readonly Orchestrator $orchestrator,
+		private readonly Recipient_Suppressor $suppressor,
 	) {}
 
 	public function register(): void {
@@ -30,6 +31,30 @@ class Mailer {
 		}
 
 		$message = Message::from_wp_mail( $atts );
+
+		// Opt-in delivery suppression: if a To recipient has a recorded hard
+		// bounce or complaint, block the send outright — no provider attempt and
+		// no fallback to default delivery, since no transport will fix a dead
+		// address — and surface a specific error the caller can act on.
+		$suppressed = $this->suppressor->first_suppressed( $message->to );
+		if ( '' !== $suppressed ) {
+			$error = new \WP_Error(
+				Recipient_Suppressor::ERROR_CODE,
+				$this->suppressor->message( $suppressed ),
+				array(
+					'to'    => $atts['to'] ?? '',
+					'email' => $suppressed,
+				)
+			);
+			/**
+			 * Mirror WordPress's own wp_mail failure signal so logging and
+			 * integrations can read why the send was blocked. (wp_mail() doesn't
+			 * fire this itself when pre_wp_mail short-circuits.)
+			 */
+			do_action( 'wp_mail_failed', $error );
+			return false;
+		}
+
 		$result  = $this->orchestrator->send( $message );
 
 		if ( is_wp_error( $result ) ) {

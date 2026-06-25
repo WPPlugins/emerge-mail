@@ -14,6 +14,7 @@ foreach (
 		'emerge_mail_from_name',
 		'emerge_mail_reply_to_admin',
 		'emerge_mail_suppressions',
+		'emerge_mail_suppress_bounced',
 		'emerge_mail_db_version',
 		'emerge_mail_encryption_key',
 		'emerge_mail_connections_enc',
