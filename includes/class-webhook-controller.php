@@ -63,6 +63,7 @@ class Webhook_Controller {
 		private readonly Provider_Factory $providers,
 		private readonly Log_Store $log_store,
 		private readonly Connection_Store $connections,
+		private readonly Soft_Bounce_Promoter $promoter,
 	) {}
 
 	public function register(): void {
@@ -396,6 +397,22 @@ class Webhook_Controller {
 				'correlated'    => is_array( $origin ) || null !== $connection_id,
 			)
 		);
+
+		// A soft bounce may tip this recipient over the consecutive-soft
+		// threshold into a synthetic hard bounce.
+		if ( 'soft' === $disposition ) {
+			$this->promoter->maybe_promote(
+				array(
+					'email'         => $email,
+					'subject'       => $subject,
+					'provider'      => $provider,
+					'mailbox'       => $mailbox,
+					'from'          => $from,
+					'connection_id' => $connection_id,
+					'client_ref'    => $client_ref,
+				)
+			);
+		}
 
 		return true;
 	}

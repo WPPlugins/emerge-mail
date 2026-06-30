@@ -248,6 +248,33 @@ class Admin {
 				wp_safe_redirect( admin_url( 'admin.php?page=' . self::PAGE_SLUG_LOG ) );
 				exit;
 			}
+
+			if ( isset( $_GET['emerge_mail_unmark'] ) ) {
+				$id = absint( wp_unslash( $_GET['emerge_mail_unmark'] ) );
+				check_admin_referer( 'emerge_mail_unmark_' . $id );
+
+				$row      = $this->log_store->find_by_id( $id );
+				$email    = is_array( $row ) ? (string) ( $row['to_email'] ?? '' ) : '';
+				$is_promo = is_array( $row ) && Send_Event_Types::BOUNCE_HARD_REPEATED_SOFT === (string) ( $row['type'] ?? '' );
+
+				if ( $is_promo && '' !== $email ) {
+					$this->log_store->reset_soft_promotion( $email );
+					set_transient(
+						'emerge_mail_admin_success',
+						sprintf(
+							/* translators: %s: recipient email address */
+							__( 'Reset the bounce promotion for %s — sending to this address is allowed again.', 'emerge-mail' ),
+							$email
+						),
+						30
+					);
+				} else {
+					set_transient( 'emerge_mail_admin_error', __( 'That bounce entry could not be reset.', 'emerge-mail' ), 30 );
+				}
+
+				wp_safe_redirect( admin_url( 'admin.php?page=' . self::PAGE_SLUG_LOG ) );
+				exit;
+			}
 		}
 
 		if ( isset( $_GET['emerge_mail_test_send'] ) ) { // phpcs:ignore

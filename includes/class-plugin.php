@@ -48,6 +48,7 @@ final class Plugin {
 		require_once EMERGE_MAIL_PATH . 'includes/class-log-store.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-send-event-types.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-bounce-event.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-soft-bounce-promoter.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-suppression-manager.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-log-list-table.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-usage-reporter.php';
@@ -67,6 +68,7 @@ final class Plugin {
 		$orchestrator = new Orchestrator( $settings, $connections, $providers );
 		$log_store    = new Log_Store();
 		$suppressor   = new Recipient_Suppressor( $settings, $log_store );
+		$promoter     = new Soft_Bounce_Promoter( $log_store );
 
 		( new Mailer( $settings, $orchestrator, $suppressor ) )->register();
 		( new Token_Scheduler( $settings, $connections, $providers ) )->register();
@@ -74,8 +76,8 @@ final class Plugin {
 		( new Usage_Reporter( $settings, $log_store ) )->register();
 		( new Admin( $settings, $connections, $oauth, $orchestrator, $log_store ) )->register();
 
-		( new Send_Logger( $log_store, new Bounce_Classifier(), $connections ) )->register();
-		( new Webhook_Controller( $providers, $log_store, $connections ) )->register();
+		( new Send_Logger( $log_store, new Bounce_Classifier(), $connections, $promoter ) )->register();
+		( new Webhook_Controller( $providers, $log_store, $connections, $promoter ) )->register();
 
 		add_action( Log_Store::HOOK_PRUNE, array( $log_store, 'prune' ) );
 

@@ -221,7 +221,37 @@ class Log_List_Table extends \WP_List_Table {
 	 */
 	protected function column_to_email( $item ): string {
 		$val = (string) ( $item['to_email'] ?? '' );
-		return '' === $val ? '<span style="color:#646970;">—</span>' : esc_html( $val );
+		$out = '' === $val ? '<span style="color:#646970;">—</span>' : esc_html( $val );
+
+		// On a synthetic "repeated soft → hard" promotion, offer a one-click
+		// reset: it removes the promotion and the soft-bounce streak behind it,
+		// lifting suppression for an address wrongly judged dead.
+		if ( Send_Event_Types::BOUNCE_HARD_REPEATED_SOFT === (string) ( $item['type'] ?? '' ) && '' !== $val ) {
+			$id  = (int) ( $item['id'] ?? 0 );
+			$url = wp_nonce_url(
+				add_query_arg(
+					array(
+						'page'               => Admin::PAGE_SLUG_LOG,
+						'emerge_mail_unmark' => $id,
+					),
+					admin_url( 'admin.php' )
+				),
+				'emerge_mail_unmark_' . $id
+			);
+			$out .= $this->row_actions(
+				array(
+					'unmark' => sprintf(
+						'<a href="%s" title="%s">%s</a>',
+						esc_url( $url ),
+						esc_attr__( 'Remove this promotion and reset the soft-bounce count so sending to this address is allowed again', 'emerge-mail' ),
+						esc_html__( 'Un-mark', 'emerge-mail' )
+					),
+				),
+				true
+			);
+		}
+
+		return $out;
 	}
 
 	/**

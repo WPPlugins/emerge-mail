@@ -4,7 +4,7 @@ Tags: gmail, oauth, smtp, transactional-email, sendgrid
 Requires at least: 6.0
 Tested up to: 7.0
 Requires PHP: 8.1
-Stable tag: 1.5.1
+Stable tag: 1.5.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -280,6 +280,10 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 
 == Changelog ==
 
+= 1.5.2 =
+* New: repeated soft bounces are promoted to a hard bounce. After a recipient soft-bounces a set number of times in a row with no successful delivery in between (5 by default), a synthetic hard bounce is recorded so the address joins the suppression set and stops eroding sender reputation. Any successful send resets the streak. Tune or disable with the `emerge_mail_soft_bounce_promotion_threshold` filter (return 0 to turn off). Fires the standard `emerge_mail_bounce_received` action (disposition `hard`, `source` = `promotion`).
+* New: an "Un-mark" link on the promotion row in the Activity Log reverses it — clears the synthetic hard bounce and drops the latest soft bounce, so a mistakenly-suppressed address can send again (with margin for one retry) while keeping the rest of its history.
+
 = 1.5.1 =
 * New: opt-in **delivery suppression** — block `wp_mail()` to addresses that have hard-bounced or complained. Returns false with a `WP_Error` on the standard `wp_mail_failed` action. Off by default; `emerge_mail_suppression_bounce_types` / `emerge_mail_suppressed_recipient_message` filters to tune it.
 * Changed: Connections "Active" radio is now a per-connection **Enabled** checkbox — pull a mailbox out of failover/throttle rotation without disconnecting it.
@@ -341,5 +345,5 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 
 == Upgrade Notice ==
 
-= 1.5.1 =
-Adds opt-in delivery suppression (stop sending to hard-bounced/complained addresses, off by default), per-connection Enabled checkboxes, and two-tier log retention. No action needed on upgrade.
+= 1.5.2 =
+Recipients that soft-bounce repeatedly with no delivery in between (5 in a row by default) are now treated as hard bounces. Resets on any successful send; tune via `emerge_mail_soft_bounce_promotion_threshold`. No action needed on upgrade.

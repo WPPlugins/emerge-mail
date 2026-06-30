@@ -71,7 +71,7 @@ final class Bounce_Event {
 		 *     reason: string,        Provider diagnostic / reason text.
 		 *     connection_id: ?string Connection the send used, or null.
 		 *     event: string,         Provider's raw event name.
-		 *     source: string,        'webhook' (async) | 'send' (synchronous).
+		 *     source: string,        'webhook' (async) | 'send' (synchronous) | 'promotion' (derived from repeated soft bounces).
 		 *     correlated: bool       Whether the bounce was tied back to a known send.
 		 * } $bounce
 		 */

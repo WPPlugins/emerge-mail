@@ -411,6 +411,69 @@ class Log_Store {
 	}
 
 	/**
+	 * Fetch a single row by id, or null when it doesn't exist.
+	 *
+	 * @return array<string, mixed>|null
+	 */
+	public function find_by_id( int $id ): ?array {
+		if ( $id <= 0 ) {
+			return null;
+		}
+		global $wpdb;
+		$table = self::table_name();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; id bound via prepare.
+		$row = $wpdb->get_row(
+			$wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $id ),
+			ARRAY_A
+		);
+		return is_array( $row ) ? $row : null;
+	}
+
+	/**
+	 * Undo a soft-to-hard promotion for $email: remove the synthetic
+	 * `send.bounce.hard.repeated_soft` row(s), which lifts suppression, and
+	 * delete just the single most recent soft bounce. That drops the streak
+	 * below the threshold so the address can send again, while leaving the rest
+	 * of the bounce history intact and granting one more delivery attempt before
+	 * it could be re-promoted — margin for a recipient that has recovered.
+	 * Returns the number of rows removed.
+	 */
+	public function reset_soft_promotion( string $email ): int {
+		$email = trim( $email );
+		if ( '' === $email ) {
+			return 0;
+		}
+		global $wpdb;
+		$table   = self::table_name();
+		$deleted = 0;
+
+		// 1. Remove the synthetic hard promotion(s) — this is what lifts
+		//    suppression for the address.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; values bound via prepare.
+		$deleted += (int) $wpdb->query(
+			$wpdb->prepare(
+				"DELETE FROM {$table} WHERE to_email = %s AND type = %s",
+				$email,
+				Send_Event_Types::BOUNCE_HARD_REPEATED_SOFT
+			)
+		);
+
+		// 2. Drop only the latest soft bounce, so the consecutive-soft streak
+		//    falls one below the threshold rather than resetting to zero.
+		$soft_like = $wpdb->esc_like( Send_Event_Types::BOUNCE_SOFT ) . '%';
+		$deleted  += (int) $wpdb->query(
+			$wpdb->prepare(
+				"DELETE FROM {$table} WHERE to_email = %s AND type LIKE %s ORDER BY id DESC LIMIT 1",
+				$email,
+				$soft_like
+			)
+		);
+		// phpcs:enable
+
+		return $deleted;
+	}
+
+	/**
 	 * Find the most recent successful-send row to a given recipient, optionally
 	 * narrowed by the sending mailbox and original subject. Backs bounce
 	 * correlation for transports that can't round-trip a provider message id —
@@ -457,6 +520,43 @@ class Log_Store {
 		);
 		// phpcs:enable
 		return is_array( $row ) ? $row : null;
+	}
+
+	/**
+	 * Number of soft bounces logged for $email since its most recent successful
+	 * send — i.e. the current consecutive-soft streak, where any `send.success`
+	 * resets the count to zero. Backs soft-to-hard promotion. Counts the generic
+	 * `send.bounce.soft` type and its subtypes (e.g. `…soft.mailbox_full`).
+	 */
+	public function consecutive_soft_count( string $email ): int {
+		$email = trim( $email );
+		if ( '' === $email ) {
+			return 0;
+		}
+		global $wpdb;
+		$table = self::table_name();
+
+		// The streak starts after the last successful delivery (0 = never
+		// delivered, so every logged soft bounce counts).
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; values bound via prepare.
+		$since = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT created_at FROM {$table} WHERE to_email = %s AND type = %s ORDER BY id DESC LIMIT 1",
+				$email,
+				Send_Event_Types::SENT
+			)
+		);
+
+		$soft_like = $wpdb->esc_like( Send_Event_Types::BOUNCE_SOFT ) . '%';
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; values bound via prepare.
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM {$table} WHERE to_email = %s AND created_at > %d AND type LIKE %s",
+				$email,
+				$since,
+				$soft_like
+			)
+		);
 	}
 
 	/**

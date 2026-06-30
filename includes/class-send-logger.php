@@ -23,6 +23,7 @@ class Send_Logger {
 		private readonly Log_Store $log_store,
 		private readonly Bounce_Classifier $classifier,
 		private readonly Connection_Store $connections,
+		private readonly Soft_Bounce_Promoter $promoter,
 	) {}
 
 	public function register(): void {
@@ -117,10 +118,11 @@ class Send_Logger {
 		// side transport errors (`send.error.*`) are not recipient bounces and
 		// are deliberately excluded.
 		if ( ! $is_success && str_starts_with( $type, 'send.bounce.' ) ) {
+			$disposition = self::disposition_for( $type );
 			Bounce_Event::dispatch(
 				array(
 					'email'         => $to_email,
-					'disposition'   => self::disposition_for( $type ),
+					'disposition'   => $disposition,
 					'type'          => $type,
 					'provider'      => $provider,
 					'message_id'    => $message_id,
@@ -135,6 +137,22 @@ class Send_Logger {
 					'correlated'    => '' !== $connection_id,
 				)
 			);
+
+			// A soft bounce may be the one that tips this recipient over the
+			// consecutive-soft threshold into a synthetic hard bounce.
+			if ( 'soft' === $disposition ) {
+				$this->promoter->maybe_promote(
+					array(
+						'email'         => $to_email,
+						'subject'       => $message->subject,
+						'provider'      => $provider,
+						'mailbox'       => $mailbox,
+						'from'          => $from,
+						'connection_id' => '' !== $connection_id ? $connection_id : null,
+						'client_ref'    => $client_ref,
+					)
+				);
+			}
 		}
 	}
 

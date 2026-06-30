@@ -82,6 +82,7 @@ $emerge_link_kses   = array( 'a' => array( 'href' => array() ) );
 						</label>
 						<p class="description">
 							<?php esc_html_e( 'When on, sending to a recipient with a recorded hard bounce or complaint is blocked: wp_mail() returns false and the reason is passed to the wp_mail_failed action.', 'emerge-mail' ); ?>
+							<?php esc_html_e( 'Addresses that soft-bounce repeatedly with no successful delivery in between are treated as hard bounces.', 'emerge-mail' ); ?>
 						</p>
 					</td>
 				</tr>
