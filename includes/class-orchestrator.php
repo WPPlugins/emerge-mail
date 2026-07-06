@@ -19,6 +19,16 @@ class Orchestrator {
 	 */
 	public const COOLDOWN_AFTER_ERROR = HOUR_IN_SECONDS;
 
+	/**
+	 * Consecutive 401/403 failures an API-key connection may accrue before it's
+	 * parked as `expired` (needs a new key). Below this, an auth error is
+	 * treated like any transient failure — cooled down and retried — so a
+	 * temporary provider auth blip recovers on its own instead of sidelining a
+	 * still-valid key until someone clicks Reconnect. Tunable via the
+	 * `emerge_mail_max_auth_failures` filter.
+	 */
+	public const MAX_AUTH_FAILURES = 3;
+
 	public function __construct(
 		private readonly Settings $settings,
 		private readonly Connection_Store $connections,
@@ -236,12 +246,19 @@ class Orchestrator {
 		}
 
 		if ( 'emerge_auth_expired' === $result->get_error_code() ) {
-			// API-key providers have no refresh path — a 401/403 means the
-			// key was rotated, revoked, or never had the right permissions.
-			// Mark expired immediately so the orchestrator stops re-trying
-			// this connection until the operator reconnects with a new key.
+			// API-key providers have no refresh path. A 401/403 usually means
+			// the key was rotated, revoked, or lost a permission — but it can
+			// also be a transient provider auth blip (edge 403s, brief outages).
+			// Don't sideline on the first failure: cool down and retry like any
+			// other error, and only park as `expired` (needs a new key) once the
+			// auth failures persist across attempts.
 			if ( Providers\Provider_Factory::is_api_key_provider( (string) ( $connection['provider'] ?? '' ) ) ) {
-				$this->connections->set_status( $id, 'expired' );
+				$fails = $this->connections->bump_auth_failures( $id );
+				/** @var int $max */
+				$max = (int) apply_filters( 'emerge_mail_max_auth_failures', self::MAX_AUTH_FAILURES );
+				if ( $fails >= max( 1, $max ) ) {
+					$this->connections->set_status( $id, 'expired' );
+				}
 				return $this->record_failure( $id, $result );
 			}
 

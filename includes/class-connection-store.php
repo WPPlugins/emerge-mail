@@ -78,18 +78,39 @@ class Connection_Store {
 			}
 		}
 
+		$existing = null !== $index ? $connections[ $index ] : array();
+
+		// Re-consent doesn't always return a fresh refresh token (Google only
+		// re-issues one with prompt=consent). Keep the stored token when the
+		// exchange omits it, so a reconnect can't strip the connection's ability
+		// to refresh silently later.
+		$refresh_token = (string) ( $oauth['refresh_token'] ?? '' );
+		if ( '' === $refresh_token ) {
+			$refresh_token = (string) ( $existing['refresh_token'] ?? '' );
+		}
+
+		// Merge onto the existing row so user-set fields (From email, label,
+		// enabled, priority) survive a reconnect/refresh — normalize_connection()
+		// would otherwise reset anything not explicitly passed here.
 		$record = $this->normalize_connection(
-			array(
-				'id'            => $id,
-				'provider'      => (string) ( $oauth['provider'] ?? '' ),
-				'email'         => (string) ( $oauth['email'] ?? '' ),
-				'access_token'  => (string) ( $oauth['access_token'] ?? '' ),
-				'refresh_token' => (string) ( $oauth['refresh_token'] ?? '' ),
-				'expiry'        => (int) strtotime( (string) ( $oauth['expires_at'] ?? '' ) ),
-				'status'        => 'active',
-				'priority'      => null !== $index
-					? (int) ( $connections[ $index ]['priority'] ?? 0 )
-					: count( $connections ),
+			array_merge(
+				$existing,
+				array(
+					'id'              => $id,
+					'provider'        => (string) ( $oauth['provider'] ?? '' ),
+					'email'           => (string) ( $oauth['email'] ?? '' ),
+					'access_token'    => (string) ( $oauth['access_token'] ?? '' ),
+					'refresh_token'   => $refresh_token,
+					'expiry'          => (int) strtotime( (string) ( $oauth['expires_at'] ?? '' ) ),
+					'status'          => 'active',
+					// A successful reconnect clears any prior error/park state.
+					'last_error'      => '',
+					'last_error_at'   => 0,
+					'auth_fail_count' => 0,
+					'priority'        => null !== $index
+						? (int) ( $existing['priority'] ?? 0 )
+						: count( $connections ),
+				)
 			)
 		);
 
@@ -153,15 +174,41 @@ class Connection_Store {
 			if ( (string) ( $conn['id'] ?? '' ) !== $id ) {
 				continue;
 			}
-			if ( '' !== (string) ( $conn['last_error'] ?? '' ) || 0 !== (int) ( $conn['last_error_at'] ?? 0 ) ) {
-				$connections[ $ix ]['last_error']    = '';
-				$connections[ $ix ]['last_error_at'] = 0;
-				$changed                             = true;
+			if (
+				'' !== (string) ( $conn['last_error'] ?? '' )
+				|| 0 !== (int) ( $conn['last_error_at'] ?? 0 )
+				|| 0 !== (int) ( $conn['auth_fail_count'] ?? 0 )
+			) {
+				$connections[ $ix ]['last_error']      = '';
+				$connections[ $ix ]['last_error_at']   = 0;
+				$connections[ $ix ]['auth_fail_count'] = 0;
+				$changed                               = true;
 			}
 		}
 		if ( $changed ) {
 			$this->persist( $connections );
 		}
+	}
+
+	/**
+	 * Increment and return the consecutive auth-failure counter for a
+	 * connection. The orchestrator uses this to distinguish a transient
+	 * provider auth blip (ride it out via cooldown) from a genuinely dead key
+	 * (park as `expired` once the count crosses a threshold). Reset by
+	 * clear_error() on the next success.
+	 */
+	public function bump_auth_failures( string $id ): int {
+		$connections = $this->all();
+		foreach ( $connections as $ix => $conn ) {
+			if ( (string) ( $conn['id'] ?? '' ) !== $id ) {
+				continue;
+			}
+			$count                                 = (int) ( $conn['auth_fail_count'] ?? 0 ) + 1;
+			$connections[ $ix ]['auth_fail_count'] = $count;
+			$this->persist( $connections );
+			return $count;
+		}
+		return 0;
 	}
 
 	/**
@@ -470,6 +517,11 @@ class Connection_Store {
 			'last_used_at'  => (int) ( $row['last_used_at'] ?? 0 ),
 			'last_error'    => (string) ( $row['last_error'] ?? '' ),
 			'last_error_at' => (int) ( $row['last_error_at'] ?? 0 ),
+			// Consecutive auth-style failures (401/403) since the last success.
+			// Lets the orchestrator ride out transient provider auth blips via
+			// cooldown and only park a connection as `expired` once the failures
+			// persist. Reset on any successful send.
+			'auth_fail_count' => (int) ( $row['auth_fail_count'] ?? 0 ),
 			'from_email'    => sanitize_email( (string) ( $row['from_email'] ?? '' ) ),
 			// Optional operator-supplied nickname — disambiguates rows
 			// when the site has multiple connections of the same provider

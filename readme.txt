@@ -4,7 +4,7 @@ Tags: gmail, oauth, smtp, transactional-email, sendgrid
 Requires at least: 6.0
 Tested up to: 7.0
 Requires PHP: 8.1
-Stable tag: 1.5.2
+Stable tag: 1.5.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -280,6 +280,10 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 
 == Changelog ==
 
+= 1.5.3 =
+* Fix: reconnecting an OAuth account (e.g. Gmail after a token expiry) no longer resets its From email, label, or Enabled state.
+* Fix: a transient API auth error (401/403) on an API-key connection no longer parks it as Expired on the first failure. It's now cooled down and retried like any other error, and only marked Expired after repeated consecutive auth failures (`emerge_mail_max_auth_failures` filter, default 3) — so a temporary provider blip recovers on its own instead of needing a manual Reconnect.
+
 = 1.5.2 =
 * New: repeated soft bounces are promoted to a hard bounce. After a recipient soft-bounces a set number of times in a row with no successful delivery in between (5 by default), a synthetic hard bounce is recorded so the address joins the suppression set and stops eroding sender reputation. Any successful send resets the streak. Tune or disable with the `emerge_mail_soft_bounce_promotion_threshold` filter (return 0 to turn off). Fires the standard `emerge_mail_bounce_received` action (disposition `hard`, `source` = `promotion`).
 * New: an "Un-mark" link on the promotion row in the Activity Log reverses it — clears the synthetic hard bounce and drops the latest soft bounce, so a mistakenly-suppressed address can send again (with margin for one retry) while keeping the rest of its history.
@@ -345,5 +349,5 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 
 == Upgrade Notice ==
 
-= 1.5.2 =
-Recipients that soft-bounce repeatedly with no delivery in between (5 in a row by default) are now treated as hard bounces. Resets on any successful send; tune via `emerge_mail_soft_bounce_promotion_threshold`. No action needed on upgrade.
+= 1.5.3 =
+Fixes OAuth reconnect resetting a connection's From email, and API-key connections getting stuck as Expired after a transient auth error (now cooled down and retried). No action needed on upgrade.
