@@ -1,35 +1,22 @@
 /**
  * Emerge Mail — Gmail bounce forwarder.
  *
- * Gmail doesn't push webhooks, so delivery failures arrive as "Mail Delivery
- * Subsystem" (DSN) messages in this mailbox. This script scans for them and
- * forwards a normalized summary to your WordPress site's Emerge Mail endpoint,
- * which records each one in the Activity Log and fires the bounce action.
+ * Forwards Gmail delivery-failure (DSN) messages to your site's Emerge Mail
+ * endpoint, which records them in the Activity Log. Your secret token is
+ * already baked into the URL below.
  *
- * Your site's secret token is already baked into the URL below.
- *
- * SETUP (one time, ~1 minute):
- *   1. Go to https://script.google.com → New project.
- *   2. Delete the sample code, paste this whole file, and Save.
- *   3. Pick `emergeSetup` in the function dropdown and click Run.
- *      Approve the Gmail permission when asked (it's your own script, so
- *      click through the "unverified" notice).
- *
- * That's it — `emergeSetup` installs a recurring trigger for you, so there's
- * no need to add one by hand. Bounces will start appearing in your Activity
- * Log within a few minutes.
+ * Setup (one time): open https://script.google.com → New project, paste this
+ * whole file, Save, then pick `emergeSetup` and click Run and approve the Gmail
+ * permission. It installs its own recurring trigger — nothing else to do.
  */
 
 var EMERGE_WEBHOOK_URL       = '__EMERGE_WEBHOOK_URL__';
-var EMERGE_TRIGGER_MINUTES   = 15;                          // how often to run (allowed: 1, 5, 10, 15, 30)
-var EMERGE_LOOKBACK_INTERVAL = EMERGE_TRIGGER_MINUTES + 5;  // minutes scanned each run (trigger + 5 min buffer)
-var EMERGE_LABEL             = 'EmergeMailProcessed';       // applied so nothing is sent twice
+var EMERGE_TRIGGER_MINUTES   = 15;                          // allowed: 1, 5, 10, 15, 30
+var EMERGE_LOOKBACK_INTERVAL = EMERGE_TRIGGER_MINUTES + 5;  // minutes scanned per run (+5 buffer)
+var EMERGE_LABEL             = 'EmergeMailProcessed';       // marks handled threads
 var EMERGE_MAX_THREADS       = 50;                          // per run
 
-/**
- * Run this once. It (re)installs the time-driven trigger and then does a first
- * pass immediately. Safe to re-run — it clears any previous trigger first.
- */
+// Run once. (Re)installs the trigger and does a first pass. Safe to re-run.
 function emergeSetup() {
   ScriptApp.getProjectTriggers().forEach(function (trigger) {
     if (trigger.getHandlerFunction() === 'emergeForwardBounces') {
@@ -46,25 +33,29 @@ function emergeSetup() {
 }
 
 function emergeForwardBounces() {
-  var label  = GmailApp.getUserLabelByName(EMERGE_LABEL) || GmailApp.createLabel(EMERGE_LABEL);
-  // Gmail search only does day-granularity for newer_than:, so use an epoch
-  // cutoff (after: accepts a Unix timestamp) to scan just the last interval.
+  var label = GmailApp.getUserLabelByName(EMERGE_LABEL) || GmailApp.createLabel(EMERGE_LABEL);
+  // after: takes a Unix timestamp (newer_than: is only day-granular).
   var cutoff = Math.floor((Date.now() - EMERGE_LOOKBACK_INTERVAL * 60 * 1000) / 1000);
-  var query  = 'from:mailer-daemon after:' + cutoff + ' -label:' + EMERGE_LABEL;
+  var query = 'from:mailer-daemon after:' + cutoff + ' -label:' + EMERGE_LABEL;
   var threads = GmailApp.search(query, 0, EMERGE_MAX_THREADS);
   if (!threads.length) { return; }
 
   var mailbox = Session.getActiveUser().getEmail();
-  var events = [];
+
+  // One event per recipient per run: Gmail retries a soft bounce and files each
+  // DSN in the same thread, so this avoids logging the same address repeatedly.
+  var byEmail = {};
 
   threads.forEach(function (thread) {
+    if (emergeThreadHasLabel_(thread, EMERGE_LABEL)) { return; } // search index lags; check directly
     thread.getMessages().forEach(function (msg) {
       var parsed = emergeParseBounce_(msg);
-      if (parsed) { events.push(parsed); }
+      if (parsed) { emergeCollectByEmail_(byEmail, parsed); }
     });
     thread.addLabel(label);
   });
 
+  var events = Object.keys(byEmail).map(function (key) { return byEmail[key]; });
   if (!events.length) { return; }
 
   UrlFetchApp.fetch(EMERGE_WEBHOOK_URL, {
@@ -75,10 +66,26 @@ function emergeForwardBounces() {
   });
 }
 
-/**
- * Pull the failed recipient + status out of an RFC 3464 delivery-status report.
- * Returns null for anything that isn't a clear failure.
- */
+// Keep one bounce per recipient; a hard bounce wins over a soft one.
+function emergeCollectByEmail_(byEmail, parsed) {
+  var key = String(parsed.email || '').toLowerCase();
+  if (!key) { return; }
+  var existing = byEmail[key];
+  if (!existing) { byEmail[key] = parsed; return; }
+  if (existing.disposition !== 'hard' && parsed.disposition === 'hard') {
+    byEmail[key] = parsed;
+  }
+}
+
+function emergeThreadHasLabel_(thread, name) {
+  var labels = thread.getLabels();
+  for (var i = 0; i < labels.length; i++) {
+    if (labels[i].getName() === name) { return true; }
+  }
+  return false;
+}
+
+// Pull the failed recipient + status out of an RFC 3464 delivery-status report.
 function emergeParseBounce_(msg) {
   var raw = msg.getRawContent();
 
@@ -91,11 +98,8 @@ function emergeParseBounce_(msg) {
   var status = (raw.match(/Status:\s*([245]\.\d+\.\d+)/i) || [])[1] || '';
   var diag   = (raw.match(/Diagnostic-Code:\s*(.+)/i) || [])[1] || '';
 
-  // The DSN quotes the original message's headers after the delivery-status
-  // part, so the LAST Subject:/Message-ID: lines are the original's (the first
-  // belong to the daemon's own "Delivery Status Notification"). The Message-ID
-  // matches the one Emerge Mail stamped at send, so the bounce links straight
-  // back to the original; the subject is the human-readable fallback.
+  // The DSN quotes the original headers after the status part, so the LAST
+  // Subject:/Message-ID: are the original's (matching what Emerge Mail stamped).
   var subjects = raw.match(/^Subject:\s*(.+)$/gim) || [];
   var subject  = subjects.length ? subjects[subjects.length - 1].replace(/^Subject:\s*/i, '').trim() : '';
 

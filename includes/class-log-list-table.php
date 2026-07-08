@@ -13,6 +13,7 @@ class Log_List_Table extends \WP_List_Table {
 	private string $type_filter     = '';
 	private string $severity_filter = '';
 	private string $provider_filter = '';
+	private string $search          = '';
 
 	public function __construct(
 		private readonly Log_Store $store,
@@ -68,6 +69,9 @@ class Log_List_Table extends \WP_List_Table {
 		$this->provider_filter = isset( $_REQUEST['provider'] ) // phpcs:ignore WordPress.Security.NonceVerification
 			? sanitize_key( wp_unslash( (string) $_REQUEST['provider'] ) ) // phpcs:ignore WordPress.Security.NonceVerification
 			: '';
+		$this->search = isset( $_REQUEST['s'] ) // phpcs:ignore WordPress.Security.NonceVerification
+			? sanitize_text_field( wp_unslash( (string) $_REQUEST['s'] ) ) // phpcs:ignore WordPress.Security.NonceVerification
+			: '';
 
 		$orderby = isset( $_REQUEST['orderby'] ) ? sanitize_key( wp_unslash( (string) $_REQUEST['orderby'] ) ) : 'created_at'; // phpcs:ignore WordPress.Security.NonceVerification
 		$order   = isset( $_REQUEST['order'] ) ? sanitize_key( wp_unslash( (string) $_REQUEST['order'] ) ) : 'desc'; // phpcs:ignore WordPress.Security.NonceVerification
@@ -86,6 +90,9 @@ class Log_List_Table extends \WP_List_Table {
 		}
 		if ( '' !== $this->provider_filter ) {
 			$args['provider'] = $this->provider_filter;
+		}
+		if ( '' !== $this->search ) {
+			$args['search'] = $this->search;
 		}
 
 		$this->items = $this->store->find( $args );
@@ -106,7 +113,7 @@ class Log_List_Table extends \WP_List_Table {
 	}
 
 	/**
-	 * @return array{type?: string, severity?: string, provider?: string}
+	 * @return array{type?: string, severity?: string, provider?: string, search?: string}
 	 */
 	private function count_args(): array {
 		$args = array();
@@ -118,6 +125,9 @@ class Log_List_Table extends \WP_List_Table {
 		}
 		if ( '' !== $this->provider_filter ) {
 			$args['provider'] = $this->provider_filter;
+		}
+		if ( '' !== $this->search ) {
+			$args['search'] = $this->search;
 		}
 		return $args;
 	}

@@ -4,7 +4,7 @@ Tags: gmail, oauth, smtp, transactional-email, sendgrid
 Requires at least: 6.0
 Tested up to: 7.0
 Requires PHP: 8.1
-Stable tag: 1.5.3
+Stable tag: 1.5.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -280,28 +280,30 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 
 == Changelog ==
 
+= 1.5.4 =
+* New: search the Activity Log by recipient address — a "Search email" box that matches on the Recipient column, alongside the existing severity/type/provider filters.
+* Fix: the Gmail bounce-forwarder Apps Script now records one bounce per recipient per run and skips threads it has already processed, so Gmail's repeated delivery retries for a soft-bounced address no longer log several soft bounces (which reached the repeated-soft threshold too quickly). Re-paste the script from Email Settings → Bounce handling to pick up the change.
+
 = 1.5.3 =
-* Fix: reconnecting an OAuth account (e.g. Gmail after a token expiry) no longer resets its From email, label, or Enabled state.
-* Fix: a transient API auth error (401/403) on an API-key connection no longer parks it as Expired on the first failure. It's now cooled down and retried like any other error, and only marked Expired after repeated consecutive auth failures (`emerge_mail_max_auth_failures` filter, default 3) — so a temporary provider blip recovers on its own instead of needing a manual Reconnect.
+* Fix: reconnecting an OAuth account no longer resets its From email, label, or Enabled state.
+* Fix: a transient API auth error (401/403) no longer parks an API-key connection as Expired on the first failure — it cools down and retries, and is marked Expired only after repeated failures (`emerge_mail_max_auth_failures`, default 3).
 
 = 1.5.2 =
-* New: repeated soft bounces are promoted to a hard bounce. After a recipient soft-bounces a set number of times in a row with no successful delivery in between (5 by default), a synthetic hard bounce is recorded so the address joins the suppression set and stops eroding sender reputation. Any successful send resets the streak. Tune or disable with the `emerge_mail_soft_bounce_promotion_threshold` filter (return 0 to turn off). Fires the standard `emerge_mail_bounce_received` action (disposition `hard`, `source` = `promotion`).
-* New: an "Un-mark" link on the promotion row in the Activity Log reverses it — clears the synthetic hard bounce and drops the latest soft bounce, so a mistakenly-suppressed address can send again (with margin for one retry) while keeping the rest of its history.
+* New: repeated soft bounces are promoted to a hard bounce — after 5 in a row (by default) with no delivery in between, so the address joins the suppression set. Resets on any success; tune or disable via `emerge_mail_soft_bounce_promotion_threshold`.
+* New: an "Un-mark" link on the promotion row in the Activity Log reverses it, so a wrongly-suppressed address can send again.
 
 = 1.5.1 =
-* New: opt-in **delivery suppression** — block `wp_mail()` to addresses that have hard-bounced or complained. Returns false with a `WP_Error` on the standard `wp_mail_failed` action. Off by default; `emerge_mail_suppression_bounce_types` / `emerge_mail_suppressed_recipient_message` filters to tune it.
-* Changed: Connections "Active" radio is now a per-connection **Enabled** checkbox — pull a mailbox out of failover/throttle rotation without disconnecting it.
-* Changed: two-tier log retention — general rows 30 days, hard bounces and complaints 365 days (`emerge_mail_log_retention_days` / `emerge_mail_bounce_retention_days`).
-* Changed: inbound bounces are recorded only when they correlate to a logged send, so the Gmail bridge no longer logs DSNs for mail not sent through Emerge Mail (`emerge_mail_record_uncorrelated_bounces` filter to override).
-* Fix: Throttle toggle is hidden when fewer than two connections are enabled; OAuth popup now closes itself and refreshes the settings page reliably.
-* Misc: `to_email` index added to the event-log table on upgrade.
+* New: opt-in delivery suppression — block `wp_mail()` to hard-bounced or complained addresses (returns false via `wp_mail_failed`). Off by default.
+* Changed: Connections "Active" radio is now a per-connection Enabled checkbox.
+* Changed: two-tier log retention — general rows 30 days, hard bounces and complaints 365 days.
+* Changed: inbound bounces are recorded only when they correlate to a logged send (`emerge_mail_record_uncorrelated_bounces` to override).
+* Fix: Throttle toggle hidden below two enabled connections; OAuth popup self-closes and refreshes reliably.
 
 = 1.5.0 =
-* New: bounce & complaint tracking for SendGrid, Mailgun, Brevo, Amazon SES, and Gmail. One REST endpoint classifies each event, records it in the Activity Log (correlated to the send), and fires the `emerge_mail_bounce_received` action. Paste the URL from Email Settings → Bounce handling into your provider (SES via an SNS subscription; Gmail via a provided Apps Script).
-* New: `emerge_mail_bounce_received` fires for both send-time and webhook bounces with one payload — recipient, disposition, type, subject, mailbox, From, provider, reason, and `client_ref`. Set an `X-Emerge-Mail-Ref` (or `Message-ID`) header on wp_mail() to map a bounce back to your own record on any provider.
-* Changed: sends now store the provider message id on the log row for webhook correlation (4th arg to `emerge_mail_after_send_attempt`).
+* New: bounce & complaint tracking for SendGrid, Mailgun, Brevo, Amazon SES, and Gmail via one auto-detecting webhook (SES over SNS; Gmail via an Apps Script), classified and recorded in the Activity Log.
+* New: `emerge_mail_bounce_received` action fires for send-time and webhook bounces with a uniform payload; set an `X-Emerge-Mail-Ref` header to correlate a bounce to your own record.
 * Changed: "Email Controls" renamed to "Email Settings".
-* Changed: stored options and cron jobs renamed from the bare `emerge_` prefix to `emerge_mail_` to avoid namespace clashes — migrated in place on upgrade, nothing lost. The daily usage report now derives counts from the Activity Log (`emerge_usage_counters` removed).
+* Changed: options and cron jobs renamed from `emerge_` to `emerge_mail_` — migrated in place on upgrade.
 
 = 1.4.0 =
 * New: Activity Log unifies all mail activity — successful sends logged alongside suppressions, send errors, and bounces, with Provider/Mailbox/From columns and a provider filter.
@@ -349,5 +351,5 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 
 == Upgrade Notice ==
 
-= 1.5.3 =
-Fixes OAuth reconnect resetting a connection's From email, and API-key connections getting stuck as Expired after a transient auth error (now cooled down and retried). No action needed on upgrade.
+= 1.5.4 =
+Adds a recipient search to the Activity Log and stops the Gmail bounce forwarder from logging duplicate soft bounces on delivery retries. If you use the Gmail bounce script, re-paste it from Email Settings → Bounce handling. No other action needed.

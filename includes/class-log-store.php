@@ -244,7 +244,7 @@ class Log_Store {
 	}
 
 	/**
-	 * @param array{type?: string, severity?: string, provider?: string, per_page?: int, page?: int, orderby?: string, order?: string} $args
+	 * @param array{type?: string, severity?: string, provider?: string, search?: string, per_page?: int, page?: int, orderby?: string, order?: string} $args
 	 * @return array<int, array<string, mixed>>
 	 */
 	public function find( array $args = array() ): array {
@@ -275,7 +275,7 @@ class Log_Store {
 	}
 
 	/**
-	 * @param array{type?: string, severity?: string, provider?: string} $args
+	 * @param array{type?: string, severity?: string, provider?: string, search?: string} $args
 	 */
 	public function count( array $args = array() ): int {
 		global $wpdb;
@@ -321,6 +321,13 @@ class Log_Store {
 		if ( ! empty( $args['provider'] ) ) {
 			$clauses[] = 'provider = %s';
 			$params[]  = (string) $args['provider'];
+		}
+		if ( ! empty( $args['search'] ) ) {
+			// Substring match on the recipient address (uses the to_email index
+			// as a prefix scan; a leading wildcard still filters correctly).
+			global $wpdb;
+			$clauses[] = 'to_email LIKE %s';
+			$params[]  = '%' . $wpdb->esc_like( (string) $args['search'] ) . '%';
 		}
 
 		return array(

@@ -42,11 +42,12 @@ $list_table->prepare_items();
 		</a>
 	</h1>
 	<p class="description">
-		<?php esc_html_e( 'Mail sent through your connections, suppressed notifications, provider send errors, and recipient bounces. Entries older than 10 days are pruned daily.', 'emerge-mail' ); ?>
+		<?php esc_html_e( 'Mail sent through your connections, suppressed notifications, provider send errors, and recipient bounces. Entries are pruned daily after 30 days; hard bounces and complaints are kept for a year.', 'emerge-mail' ); ?>
 	</p>
 
 	<form method="get">
 		<input type="hidden" name="page" value="emerge-mail-log" />
+		<?php $list_table->search_box( __( 'Search email', 'emerge-mail' ), 'emerge-log-search' ); ?>
 		<?php $list_table->display(); ?>
 	</form>
 </div>
