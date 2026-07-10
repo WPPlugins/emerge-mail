@@ -4,7 +4,7 @@ Tags: gmail, oauth, smtp, transactional-email, sendgrid
 Requires at least: 6.0
 Tested up to: 7.0
 Requires PHP: 8.1
-Stable tag: 1.5.5
+Stable tag: 1.5.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -280,6 +280,9 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 
 == Changelog ==
 
+= 1.5.6 =
+* Fix: connecting Gmail or Microsoft via the popup now reliably saves the connection and refreshes the settings page. The popup completes on your own site (same origin) instead of a cross-origin bridge, so it survives the provider consent screen severing the popup's link to the opener.
+
 = 1.5.5 =
 * Changed: prepared the Gmail and Microsoft OAuth sign-in flow for forward-compatibility with an updated shared OAuth proxy.
 * New: an optional, dismissible tip about the companion plugin Emerge Campaigns, shown only when it isn't already installed.
@@ -355,5 +358,5 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 
 == Upgrade Notice ==
 
-= 1.5.5 =
-Forward-compatibility update for the shared OAuth proxy used by Gmail and Microsoft sign-in. No action needed on upgrade.
+= 1.5.6 =
+Fixes popup sign-in for Gmail and Microsoft not saving the connection or refreshing the page. No action needed on upgrade.

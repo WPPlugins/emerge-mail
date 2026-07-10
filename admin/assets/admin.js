@@ -82,61 +82,46 @@
 		} );
 	}
 
-	// Popup-bridge completion: the shared OAuth proxy renders a page that posts
-	// { source: 'emerge-oauth', code, state } back to this opener (from the proxy
-	// origin). We finish the exchange via admin-ajax, then reload so the
-	// success/error admin notice (stashed server-side) is surfaced. This is the
-	// same proxy mechanism the Emerge Mail Merge Google add-on uses.
+	// Popup OAuth completion. The popup finishes on our OWN admin page (same
+	// origin), where PHP exchanges the code, saves the connection, and renders a
+	// self-closing page that signals this opener to reload. We listen two ways:
+	//  - a same-origin `storage` event — robust, because it fires even when the
+	//    provider consent screen's Cross-Origin-Opener-Policy has severed
+	//    window.opener (so a direct postMessage never arrives);
+	//  - a `message` from the completion page — the fast path when the opener
+	//    link survived.
 	function bindOAuthCompletionListener() {
-		var proxyOrigin = data.oauthProxyOrigin;
-		if ( ! proxyOrigin || ! data.ajaxUrl ) {
-			return;
-		}
-		var handled = false;
+		var reloaded = false;
 
 		function reloadToSettings() {
+			if ( reloaded ) {
+				return;
+			}
+			reloaded = true;
 			var url = window.location.pathname + '?' + ( new URLSearchParams( { page: 'emerge-mail' } ).toString() );
 			window.location.replace( url );
 		}
 
-		function completeOAuth( code, state ) {
-			var body = new URLSearchParams();
-			body.set( 'action', 'emerge_mail_oauth_complete' );
-			body.set( 'nonce', data.oauthNonce || '' );
-			body.set( 'code', code );
-			body.set( 'state', state );
-			var opts = {
-				method: 'POST',
-				credentials: 'same-origin',
-				headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
-				body: body.toString()
-			};
-			// Reload on both success and failure — the notice transient set by the
-			// AJAX handler communicates the outcome either way.
-			if ( window.fetch ) {
-				window.fetch( data.ajaxUrl, opts ).then( reloadToSettings, reloadToSettings );
-			} else {
-				var xhr = new XMLHttpRequest();
-				xhr.open( 'POST', data.ajaxUrl, true );
-				xhr.setRequestHeader( 'Content-Type', 'application/x-www-form-urlencoded; charset=UTF-8' );
-				xhr.onloadend = reloadToSettings;
-				xhr.send( body.toString() );
-			}
-		}
+		// Clear any stale signal so an old value can't trigger a spurious reload.
+		try { window.localStorage.removeItem( 'emerge-mail-oauth-complete' ); } catch ( e ) {}
 
 		window.addEventListener( 'message', function ( event ) {
-			if ( event.origin !== proxyOrigin ) {
+			if ( event.origin !== window.location.origin ) {
 				return;
 			}
 			var msg = event.data;
-			if ( ! msg || 'emerge-oauth' !== msg.source || ! msg.code || ! msg.state ) {
+			if ( ! msg || 'emerge-mail-oauth-complete' !== msg.type ) {
 				return;
 			}
-			if ( handled ) {
+			reloadToSettings();
+		} );
+
+		window.addEventListener( 'storage', function ( event ) {
+			if ( 'emerge-mail-oauth-complete' !== event.key || ! event.newValue ) {
 				return;
 			}
-			handled = true;
-			completeOAuth( msg.code, msg.state );
+			try { window.localStorage.removeItem( 'emerge-mail-oauth-complete' ); } catch ( e ) {}
+			reloadToSettings();
 		} );
 	}
 

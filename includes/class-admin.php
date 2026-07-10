@@ -76,11 +76,6 @@ class Admin {
 			array(
 				'basename'          => plugin_basename( EMERGE_MAIL_FILE ),
 				'deactivateMessage' => __( "Deactivate Emerge Mail?\n\nwp_mail will revert to WordPress's default delivery. Your connected mailboxes are kept and will be used again if you reactivate the plugin.", 'emerge-mail' ),
-				// OAuth popup-bridge completion (see admin.js): the proxy posts
-				// { code, state } from its own origin; we complete via admin-ajax.
-				'ajaxUrl'           => admin_url( 'admin-ajax.php' ),
-				'oauthNonce'        => wp_create_nonce( 'emerge_mail_oauth' ),
-				'oauthProxyOrigin'  => $this->oauth->proxy_origin(),
 			)
 		);
 	}

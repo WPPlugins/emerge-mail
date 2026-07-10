@@ -16,25 +16,27 @@ class OAuth_Client {
 	) {}
 
 	/**
-	 * @param bool $popup When true, use the shared proxy's postMessage-bridge
-	 *                    flow: the callback renders a completion page that posts
-	 *                    { code, state } back to the opener, which finishes the
-	 *                    exchange via AJAX (see ajax_complete_oauth). This is the
-	 *                    same mechanism the Emerge Mail Merge Google add-on uses,
-	 *                    so the proxy behaviour is common across Emerge apps.
-	 *                    When false, the classic redirect flow is used (the
-	 *                    popup-blocked href fallback), completed on page load by
-	 *                    maybe_complete_oauth.
+	 * @param bool $popup When true, the encoded return_url carries an
+	 *                    `emerge_mail_popup=1` flag so the proxy redirects the
+	 *                    popup back to our own admin page (same origin as the
+	 *                    opener), where maybe_complete_oauth() exchanges the code,
+	 *                    saves the connection, and renders a self-closing page
+	 *                    that signals the opener to reload. The redirect (rather
+	 *                    than the proxy's cross-origin postMessage bridge) keeps
+	 *                    completion same-origin, so it survives the provider
+	 *                    consent screen's Cross-Origin-Opener-Policy severing
+	 *                    window.opener. When false, the same redirect flow runs
+	 *                    full-page in the current tab.
 	 */
 	public function authorize_url( string $provider, bool $popup = false ): string {
 		$pkce       = Pkce::generate();
 		$session_id = wp_generate_uuid4();
 
+		$return_url = admin_url( 'admin.php?page=emerge-mail' );
 		if ( $popup ) {
-			$state = Pkce::encode_state_postmessage( $session_id );
-		} else {
-			$state = Pkce::encode_state( $session_id, admin_url( 'admin.php?page=emerge-mail' ) );
+			$return_url = add_query_arg( 'emerge_mail_popup', '1', $return_url );
 		}
+		$state = Pkce::encode_state( $session_id, $return_url );
 
 		set_transient(
 			self::TRANSIENT_PREFIX . $session_id,
@@ -52,74 +54,6 @@ class OAuth_Client {
 
 	public function register(): void {
 		add_action( 'admin_init', array( $this, 'maybe_complete_oauth' ) );
-		add_action( 'wp_ajax_emerge_mail_oauth_complete', array( $this, 'ajax_complete_oauth' ) );
-	}
-
-	/** Origin (scheme://host[:port]) of the OAuth proxy, for postMessage checks. */
-	public function proxy_origin(): string {
-		$parts = wp_parse_url( $this->base_url() );
-		if ( ! is_array( $parts ) || empty( $parts['scheme'] ) || empty( $parts['host'] ) ) {
-			return '';
-		}
-		$origin = $parts['scheme'] . '://' . $parts['host'];
-		if ( ! empty( $parts['port'] ) ) {
-			$origin .= ':' . $parts['port'];
-		}
-		return $origin;
-	}
-
-	/**
-	 * AJAX completion for the postMessage-bridge flow. The opener receives
-	 * { code, state } from the proxy bridge page and posts them here; we look up
-	 * the PKCE verifier by state.id, exchange, and store the connection. Result
-	 * messages are stashed in the same admin-notice transients the redirect flow
-	 * uses, so the opener just reloads to surface them.
-	 */
-	public function ajax_complete_oauth(): void {
-		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_send_json_error( array( 'message' => __( 'Not allowed.', 'emerge-mail' ) ), 403 );
-		}
-		check_ajax_referer( 'emerge_mail_oauth', 'nonce' );
-
-		$code  = isset( $_POST['code'] ) ? sanitize_text_field( wp_unslash( $_POST['code'] ) ) : '';
-		$state = isset( $_POST['state'] ) ? sanitize_text_field( wp_unslash( $_POST['state'] ) ) : '';
-
-		if ( '' === $code || '' === $state ) {
-			wp_send_json_error( array( 'message' => __( 'Missing OAuth response.', 'emerge-mail' ) ) );
-		}
-
-		$decoded = Pkce::decode_state( $state );
-		if ( ! $decoded ) {
-			$this->stash_notice( __( 'Invalid OAuth state.', 'emerge-mail' ), false );
-			wp_send_json_error( array( 'message' => __( 'Invalid OAuth state.', 'emerge-mail' ) ) );
-		}
-
-		$session = get_transient( self::TRANSIENT_PREFIX . $decoded['id'] );
-		delete_transient( self::TRANSIENT_PREFIX . $decoded['id'] );
-
-		if ( ! is_array( $session ) || empty( $session['verifier'] ) || empty( $session['provider'] ) ) {
-			$message = __( 'OAuth session expired. Try connecting again.', 'emerge-mail' );
-			$this->stash_notice( $message, false );
-			wp_send_json_error( array( 'message' => $message ) );
-		}
-
-		$provider = (string) $session['provider'];
-		$tokens   = $this->exchange_code( $provider, $code, (string) $session['verifier'], $this->callback_uri( $provider ) );
-
-		if ( is_wp_error( $tokens ) ) {
-			$this->stash_notice( $tokens->get_error_message(), false );
-			wp_send_json_error( array( 'message' => $tokens->get_error_message() ) );
-		}
-
-		$store = new Connection_Store( $this->settings );
-		$store->upsert_from_oauth( $tokens );
-		$this->stash_notice( __( 'Email account connected successfully.', 'emerge-mail' ), true );
-		wp_send_json_success( array( 'message' => __( 'Email account connected successfully.', 'emerge-mail' ) ) );
-	}
-
-	/** Stash a success/error admin notice for the next page render. */
-	private function stash_notice( string $message, bool $success ): void {
-		set_transient( $success ? 'emerge_mail_admin_success' : 'emerge_mail_admin_error', $message, 30 );
 	}
 
 	public function maybe_complete_oauth(): void {

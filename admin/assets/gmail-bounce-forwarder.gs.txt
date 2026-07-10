@@ -11,7 +11,7 @@
  */
 
 var EMERGE_WEBHOOK_URL       = '__EMERGE_WEBHOOK_URL__';
-var EMERGE_TRIGGER_MINUTES   = 15;                          // allowed: 1, 5, 10, 15, 30
+var EMERGE_TRIGGER_MINUTES   = 10;                          // allowed: 1, 5, 10, 15, 30
 var EMERGE_LOOKBACK_INTERVAL = EMERGE_TRIGGER_MINUTES + 5;  // minutes scanned per run (+5 buffer)
 var EMERGE_LABEL             = 'EmergeMailProcessed';       // marks handled threads
 var EMERGE_MAX_THREADS       = 50;                          // per run
