@@ -12,6 +12,13 @@ class Admin {
 	public const SCREEN_ID          = 'toplevel_page_emerge-mail';
 	public const RECENT_ERROR       = 24 * HOUR_IN_SECONDS;
 
+	/**
+	 * Per-user flag set when the Emerge Campaigns cross-promo banner is
+	 * dismissed. Dismissal is permanent (per user) — a soft companion-plugin
+	 * tip shouldn't nag on a schedule.
+	 */
+	private const PROMO_DISMISSED_META = 'emerge_mail_campaigns_promo_dismissed';
+
 	public function __construct(
 		private readonly Settings $settings,
 		private readonly Connection_Store $connections,
@@ -25,6 +32,8 @@ class Admin {
 		add_action( 'admin_init', array( $this, 'handle_actions' ) );
 		add_action( 'admin_notices', array( $this, 'notices' ) );
 		add_action( 'admin_notices', array( $this, 'failure_notice' ) );
+		add_action( 'admin_notices', array( $this, 'campaigns_promo_notice' ) );
+		add_action( 'wp_ajax_emerge_mail_dismiss_campaigns_promo', array( $this, 'ajax_dismiss_campaigns_promo' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
 		add_filter(
 			'plugin_action_links_' . plugin_basename( EMERGE_MAIL_FILE ),
@@ -67,6 +76,11 @@ class Admin {
 			array(
 				'basename'          => plugin_basename( EMERGE_MAIL_FILE ),
 				'deactivateMessage' => __( "Deactivate Emerge Mail?\n\nwp_mail will revert to WordPress's default delivery. Your connected mailboxes are kept and will be used again if you reactivate the plugin.", 'emerge-mail' ),
+				// OAuth popup-bridge completion (see admin.js): the proxy posts
+				// { code, state } from its own origin; we complete via admin-ajax.
+				'ajaxUrl'           => admin_url( 'admin-ajax.php' ),
+				'oauthNonce'        => wp_create_nonce( 'emerge_mail_oauth' ),
+				'oauthProxyOrigin'  => $this->oauth->proxy_origin(),
 			)
 		);
 	}
@@ -615,6 +629,90 @@ class Admin {
 			esc_url( menu_page_url( self::PAGE_SLUG, false ) ),
 			esc_html__( 'Open settings', 'emerge-mail' )
 		);
+	}
+
+	/**
+	 * Soft, dismissible cross-promo for the companion plugin Emerge Campaigns.
+	 * Shown on the Dashboard and Emerge Mail's own pages, only to operators who
+	 * don't already have Campaigns (installed or active), and only until the user
+	 * dismisses it once. It describes what Campaigns is for — not a dependency.
+	 */
+	public function campaigns_promo_notice(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		$screen = get_current_screen();
+		if ( ! $screen || ! ( 'dashboard' === $screen->id || $this->is_emerge_screen( $screen->id ) ) ) {
+			return;
+		}
+		if ( get_user_meta( get_current_user_id(), self::PROMO_DISMISSED_META, true ) ) {
+			return;
+		}
+		if ( $this->campaigns_present() ) {
+			return;
+		}
+
+		$nonce = wp_create_nonce( 'emerge_mail_dismiss_promo' );
+		?>
+		<div class="notice notice-info is-dismissible" data-emerge-promo="1">
+			<p>
+				<strong><?php esc_html_e( 'Send newsletters from WordPress with Emerge Campaigns', 'emerge-mail' ); ?></strong><br />
+				<?php esc_html_e( 'When you also want to reach your audience — newsletters, announcements, and automated sequences — the companion plugin Emerge Campaigns builds contact lists, authors emails in the block editor, and sends them through your own mailbox.', 'emerge-mail' ); ?>
+			</p>
+			<p>
+				<a href="https://wordpress.org/plugins/emerge-campaigns/" target="_blank" rel="noopener noreferrer" class="button button-secondary">
+					<?php esc_html_e( 'Learn about Emerge Campaigns', 'emerge-mail' ); ?>
+				</a>
+			</p>
+		</div>
+		<script>
+		( function () {
+			var notice = document.querySelector( '.notice[data-emerge-promo]' );
+			if ( ! notice ) { return; }
+			// Persist the dismissal when the core X (added by common.js to
+			// is-dismissible notices) is clicked. `ajaxurl` is a wp-admin global
+			// available on every admin screen, so this works on the Dashboard too.
+			notice.addEventListener( 'click', function ( e ) {
+				if ( ! e.target || ! e.target.classList.contains( 'notice-dismiss' ) ) { return; }
+				var body = new window.URLSearchParams();
+				body.set( 'action', 'emerge_mail_dismiss_campaigns_promo' );
+				body.set( '_wpnonce', '<?php echo esc_js( $nonce ); ?>' );
+				window.fetch( window.ajaxurl, { method: 'POST', credentials: 'same-origin', body: body } );
+			} );
+		} )();
+		</script>
+		<?php
+	}
+
+	/**
+	 * AJAX: record that the current user dismissed the Campaigns promo banner.
+	 */
+	public function ajax_dismiss_campaigns_promo(): void {
+		check_ajax_referer( 'emerge_mail_dismiss_promo' );
+		if ( current_user_can( 'manage_options' ) ) {
+			update_user_meta( get_current_user_id(), self::PROMO_DISMISSED_META, 1 );
+		}
+		wp_send_json_success();
+	}
+
+	/**
+	 * Whether Emerge Campaigns is present on this site — active (its version
+	 * constant is defined) or merely installed (its plugin folder exists). Used
+	 * to hide the cross-promo from anyone who already has it.
+	 */
+	private function campaigns_present(): bool {
+		if ( defined( 'EMERGE_CAMPAIGNS_VERSION' ) ) {
+			return true;
+		}
+		if ( ! function_exists( 'get_plugins' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+		foreach ( array_keys( get_plugins() ) as $plugin_file ) {
+			if ( str_starts_with( (string) $plugin_file, 'emerge-campaigns/' ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	public function render_page(): void {

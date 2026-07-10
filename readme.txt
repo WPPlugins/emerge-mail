@@ -4,7 +4,7 @@ Tags: gmail, oauth, smtp, transactional-email, sendgrid
 Requires at least: 6.0
 Tested up to: 7.0
 Requires PHP: 8.1
-Stable tag: 1.5.4
+Stable tag: 1.5.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -64,7 +64,7 @@ The plugin hooks `pre_wp_mail`. If at least one connection is active, the messag
 
 = What this is not =
 
-* Not a marketing or bulk email tool. No subscriber lists, no campaigns, no broadcasts.
+* Not a marketing or bulk email tool. No subscriber lists, no campaigns, no broadcasts. If you also want to send newsletters and automated sequences from WordPress, that's a job for [Emerge Campaigns](https://wordpress.org/plugins/emerge-campaigns/) — it builds contact lists, authors emails in the block editor, and sends through your own mailbox.
 * Not a shared-IP SMTP relay. Each site sends from its own connected accounts.
 * Not a way to spoof arbitrary From addresses. The provider will reject anything that isn't an authorized sender on the connected account.
 
@@ -280,6 +280,10 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 
 == Changelog ==
 
+= 1.5.5 =
+* Changed: prepared the Gmail and Microsoft OAuth sign-in flow for forward-compatibility with an updated shared OAuth proxy.
+* New: an optional, dismissible tip about the companion plugin Emerge Campaigns, shown only when it isn't already installed.
+
 = 1.5.4 =
 * New: search the Activity Log by recipient address — a "Search email" box that matches on the Recipient column, alongside the existing severity/type/provider filters.
 * Fix: the Gmail bounce-forwarder Apps Script now records one bounce per recipient per run and skips threads it has already processed, so Gmail's repeated delivery retries for a soft-bounced address no longer log several soft bounces (which reached the repeated-soft threshold too quickly). Re-paste the script from Email Settings → Bounce handling to pick up the change.
@@ -351,5 +355,5 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 
 == Upgrade Notice ==
 
-= 1.5.4 =
-Adds a recipient search to the Activity Log and stops the Gmail bounce forwarder from logging duplicate soft bounces on delivery retries. If you use the Gmail bounce script, re-paste it from Email Settings → Bounce handling. No other action needed.
+= 1.5.5 =
+Forward-compatibility update for the shared OAuth proxy used by Gmail and Microsoft sign-in. No action needed on upgrade.

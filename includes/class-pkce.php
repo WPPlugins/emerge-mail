@@ -18,6 +18,7 @@ class Pkce {
 		);
 	}
 
+	/** Redirect-flow state: the proxy bounces back to return_url with ?code&state. */
 	public static function encode_state( string $id, string $return_url ): string {
 		return self::base64url( wp_json_encode( array(
 			'id'         => $id,
@@ -26,7 +27,19 @@ class Pkce {
 	}
 
 	/**
-	 * @return array{id: string, return_url: string}|null
+	 * Popup-bridge state: the shared proxy /callback renders its completion page
+	 * (mode 'postmessage') instead of redirecting, posting { code, state } back to
+	 * the opener — the same path the Emerge Mail Merge Google add-on uses.
+	 */
+	public static function encode_state_postmessage( string $id ): string {
+		return self::base64url( wp_json_encode( array(
+			'id'   => $id,
+			'mode' => 'postmessage',
+		) ) );
+	}
+
+	/**
+	 * @return array{id: string, return_url: string|null, mode: string|null}|null
 	 */
 	public static function decode_state( string $state ): ?array {
 		$json = base64_decode( strtr( $state, '-_', '+/' ), true );
@@ -34,12 +47,13 @@ class Pkce {
 			return null;
 		}
 		$data = json_decode( $json, true );
-		if ( ! is_array( $data ) || empty( $data['id'] ) || empty( $data['return_url'] ) ) {
+		if ( ! is_array( $data ) || empty( $data['id'] ) ) {
 			return null;
 		}
 		return array(
 			'id'         => (string) $data['id'],
-			'return_url' => (string) $data['return_url'],
+			'return_url' => isset( $data['return_url'] ) ? (string) $data['return_url'] : null,
+			'mode'       => isset( $data['mode'] ) ? (string) $data['mode'] : null,
 		);
 	}
 

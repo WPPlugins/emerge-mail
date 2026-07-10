@@ -82,48 +82,61 @@
 		} );
 	}
 
+	// Popup-bridge completion: the shared OAuth proxy renders a page that posts
+	// { source: 'emerge-oauth', code, state } back to this opener (from the proxy
+	// origin). We finish the exchange via admin-ajax, then reload so the
+	// success/error admin notice (stashed server-side) is surfaced. This is the
+	// same proxy mechanism the Emerge Mail Merge Google add-on uses.
 	function bindOAuthCompletionListener() {
-		var reloaded = false;
+		var proxyOrigin = data.oauthProxyOrigin;
+		if ( ! proxyOrigin || ! data.ajaxUrl ) {
+			return;
+		}
+		var handled = false;
+
 		function reloadToSettings() {
-			if ( reloaded ) {
-				return;
-			}
-			reloaded = true;
-			// Reload to surface the success / error transient the callback
-			// stashed during the OAuth round-trip. Strip any stale `?updated=1`
-			// / OAuth params off the URL so the reload lands clean.
 			var url = window.location.pathname + '?' + ( new URLSearchParams( { page: 'emerge-mail' } ).toString() );
 			window.location.replace( url );
 		}
 
-		// Clear any leftover signal so a stale value can't trigger a reload.
-		try { window.localStorage.removeItem( 'emerge-mail-oauth-complete' ); } catch ( e ) {}
+		function completeOAuth( code, state ) {
+			var body = new URLSearchParams();
+			body.set( 'action', 'emerge_mail_oauth_complete' );
+			body.set( 'nonce', data.oauthNonce || '' );
+			body.set( 'code', code );
+			body.set( 'state', state );
+			var opts = {
+				method: 'POST',
+				credentials: 'same-origin',
+				headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+				body: body.toString()
+			};
+			// Reload on both success and failure — the notice transient set by the
+			// AJAX handler communicates the outcome either way.
+			if ( window.fetch ) {
+				window.fetch( data.ajaxUrl, opts ).then( reloadToSettings, reloadToSettings );
+			} else {
+				var xhr = new XMLHttpRequest();
+				xhr.open( 'POST', data.ajaxUrl, true );
+				xhr.setRequestHeader( 'Content-Type', 'application/x-www-form-urlencoded; charset=UTF-8' );
+				xhr.onloadend = reloadToSettings;
+				xhr.send( body.toString() );
+			}
+		}
 
-		// Fast path: direct postMessage from the popup, when its opener link
-		// survived the OAuth round-trip.
 		window.addEventListener( 'message', function ( event ) {
-			// Same-origin guard: the completion page postMessages with
-			// `location.origin` as the target, so legitimate messages always
-			// carry the matching origin. Anything else is foreign.
-			if ( event.origin !== window.location.origin ) {
+			if ( event.origin !== proxyOrigin ) {
 				return;
 			}
-			var data = event.data;
-			if ( ! data || 'emerge-mail-oauth-complete' !== data.type ) {
+			var msg = event.data;
+			if ( ! msg || 'emerge-oauth' !== msg.source || ! msg.code || ! msg.state ) {
 				return;
 			}
-			reloadToSettings();
-		} );
-
-		// Robust path: the popup writes a same-origin localStorage key, which
-		// fires this `storage` event here even when Cross-Origin-Opener-Policy
-		// has severed window.opener (so postMessage never arrives).
-		window.addEventListener( 'storage', function ( event ) {
-			if ( 'emerge-mail-oauth-complete' !== event.key || ! event.newValue ) {
+			if ( handled ) {
 				return;
 			}
-			try { window.localStorage.removeItem( 'emerge-mail-oauth-complete' ); } catch ( e ) {}
-			reloadToSettings();
+			handled = true;
+			completeOAuth( msg.code, msg.state );
 		} );
 	}
 
