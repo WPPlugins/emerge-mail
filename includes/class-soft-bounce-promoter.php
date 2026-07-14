@@ -9,28 +9,37 @@ defined( 'ABSPATH' ) || exit;
  *
  * A soft bounce is transient (mailbox full, greylisting, temporary deferral),
  * so a single one must never suppress an address. But an address that soft-
- * bounces over and over with no successful delivery in between is effectively
- * dead: continuing to send wastes attempts and erodes sender reputation. Once
- * the consecutive-soft streak reaches the threshold, this records a synthetic
- * hard bounce (`send.bounce.hard.repeated_soft`) so it folds into the same
- * suppression + reporting machinery as any provider-reported hard bounce.
+ * bounces over and over is effectively dead: continuing to send wastes attempts
+ * and erodes sender reputation. Once a recipient's soft bounces within a
+ * trailing window reach the threshold, this records a synthetic hard bounce
+ * (`send.bounce.hard.repeated_soft`) so it folds into the same suppression +
+ * reporting machinery as any provider-reported hard bounce.
  *
- * "Consecutive" is the crux: the streak is counted since the recipient's last
- * `send.success` (see {@see Log_Store::consecutive_soft_count()}), so any
- * delivery resets it. A flaky-but-valid mailbox that mostly receives mail
- * never trips the threshold; only a persistently failing address does — which
- * keeps a temporarily-full inbox from locking a real user out of, say, a
- * password-reset email.
+ * The count is windowed rather than "since the last successful send" (see
+ * {@see Log_Store::recent_soft_count()}): transports that accept-then-bounce —
+ * the Gmail bridge, and any provider reporting async bounces — log a success at
+ * relay-accept time before the soft DSN arrives, so a success-resets-the-streak
+ * rule would never accumulate. A trailing window measures persistence directly,
+ * and old bounces age out on their own, so a mailbox that recovers stops
+ * tripping without manual intervention.
  */
 class Soft_Bounce_Promoter {
 
 	/**
-	 * Consecutive soft bounces, with no delivery in between, at which a
-	 * recipient is treated as hard-bounced. Conservative by design: the cost of
-	 * a false promotion (a real user suppressed) outweighs a few extra attempts
-	 * to a dead address. Tunable via `emerge_mail_soft_bounce_promotion_threshold`.
+	 * Soft bounces within {@see self::DEFAULT_WINDOW_DAYS} at which a recipient is
+	 * treated as hard-bounced. Conservative by design: the cost of a false
+	 * promotion (a real user suppressed) outweighs a few extra attempts to a dead
+	 * address. Tunable via `emerge_mail_soft_bounce_promotion_threshold`.
 	 */
 	public const DEFAULT_THRESHOLD = 5;
+
+	/**
+	 * Trailing window, in days, over which soft bounces are counted toward
+	 * promotion. Matches the soft-bounce log-retention period, so the count
+	 * naturally reflects only bounces still on record. Tunable via
+	 * `emerge_mail_soft_bounce_promotion_window_days`.
+	 */
+	public const DEFAULT_WINDOW_DAYS = 30;
 
 	public function __construct(
 		private readonly Log_Store $log_store,
@@ -60,9 +69,9 @@ class Soft_Bounce_Promoter {
 		}
 
 		/**
-		 * Number of consecutive soft bounces (with no successful delivery in
-		 * between) at which a recipient is promoted to a hard bounce. Return 0
-		 * (or less) to disable soft-to-hard promotion entirely.
+		 * Number of soft bounces within the trailing window at which a recipient
+		 * is promoted to a hard bounce. Return 0 (or less) to disable soft-to-hard
+		 * promotion entirely.
 		 *
 		 * @param int    $threshold Default 5.
 		 * @param string $email     Recipient under evaluation.
@@ -72,21 +81,36 @@ class Soft_Bounce_Promoter {
 			return false;
 		}
 
+		/**
+		 * Trailing window, in days, over which soft bounces are counted toward
+		 * promotion.
+		 *
+		 * @param int    $window_days Default 30.
+		 * @param string $email       Recipient under evaluation.
+		 */
+		$window_days = (int) apply_filters( 'emerge_mail_soft_bounce_promotion_window_days', self::DEFAULT_WINDOW_DAYS, $email );
+
 		// Already hard / complained: nothing to promote, and this stops a fresh
 		// hard row being written on every soft bounce once past the threshold.
 		if ( $this->log_store->email_has_bounce( $email, array( Send_Event_Types::BOUNCE_HARD, Send_Event_Types::BOUNCE_COMPLAINT ) ) ) {
 			return false;
 		}
 
-		$count = $this->log_store->consecutive_soft_count( $email );
+		$count = $this->log_store->recent_soft_count( $email, $window_days );
 		if ( $count < $threshold ) {
 			return false;
 		}
 
 		$reason = sprintf(
-			/* translators: %d: number of consecutive soft bounces. */
-			__( 'Promoted to a hard bounce after %d consecutive soft bounces with no successful delivery in between.', 'emerge-mail' ),
-			$count
+			/* translators: 1: number of soft bounces, 2: window in days. */
+			_n(
+				'Promoted to a hard bounce after %1$d soft bounces in the past %2$d day.',
+				'Promoted to a hard bounce after %1$d soft bounces in the past %2$d days.',
+				$window_days,
+				'emerge-mail'
+			),
+			$count,
+			$window_days
 		);
 
 		$subject       = (string) ( $context['subject'] ?? '' );

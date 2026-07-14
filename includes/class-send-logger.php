@@ -139,7 +139,7 @@ class Send_Logger {
 			);
 
 			// A soft bounce may be the one that tips this recipient over the
-			// consecutive-soft threshold into a synthetic hard bounce.
+			// repeated-soft threshold into a synthetic hard bounce.
 			if ( 'soft' === $disposition ) {
 				$this->promoter->maybe_promote(
 					array(

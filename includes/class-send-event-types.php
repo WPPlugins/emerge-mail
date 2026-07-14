@@ -41,8 +41,8 @@ class Send_Event_Types {
 	public const BOUNCE_HARD = 'send.bounce.hard';
 	public const BOUNCE_SOFT = 'send.bounce.soft';
 
-	// Synthetic hard bounce written when a recipient's consecutive soft-bounce
-	// streak crosses the promotion threshold (see Soft_Bounce_Promoter). A
+	// Synthetic hard bounce written when a recipient's soft bounces within the
+	// trailing window cross the promotion threshold (see Soft_Bounce_Promoter). A
 	// `hard` subtype, so it joins the suppression set like any other hard bounce.
 	public const BOUNCE_HARD_REPEATED_SOFT = 'send.bounce.hard.repeated_soft';
 

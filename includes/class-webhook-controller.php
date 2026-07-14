@@ -398,7 +398,7 @@ class Webhook_Controller {
 			)
 		);
 
-		// A soft bounce may tip this recipient over the consecutive-soft
+		// A soft bounce may tip this recipient over the repeated-soft
 		// threshold into a synthetic hard bounce.
 		if ( 'soft' === $disposition ) {
 			$this->promoter->maybe_promote(

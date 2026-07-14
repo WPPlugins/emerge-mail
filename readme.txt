@@ -4,7 +4,7 @@ Tags: gmail, oauth, smtp, transactional-email, sendgrid
 Requires at least: 6.0
 Tested up to: 7.0
 Requires PHP: 8.1
-Stable tag: 1.5.6
+Stable tag: 1.5.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -64,7 +64,7 @@ The plugin hooks `pre_wp_mail`. If at least one connection is active, the messag
 
 = What this is not =
 
-* Not a marketing or bulk email tool. No subscriber lists, no campaigns, no broadcasts. If you also want to send newsletters and automated sequences from WordPress, that's a job for [Emerge Campaigns](https://wordpress.org/plugins/emerge-campaigns/) — it builds contact lists, authors emails in the block editor, and sends through your own mailbox.
+* Not a marketing or bulk email tool. No subscriber lists, no campaigns, no broadcasts. If you also want to send newsletters and automated sequences from WordPress, that's a job for **[Emerge Campaigns](https://wordpress.org/plugins/emerge-campaigns/)** by [Redigit](https://profiles.wordpress.org/redigit/) — it builds contact lists, authors emails in the block editor, and sends through your own mailbox.
 * Not a shared-IP SMTP relay. Each site sends from its own connected accounts.
 * Not a way to spoof arbitrary From addresses. The provider will reject anything that isn't an authorized sender on the connected account.
 
@@ -280,6 +280,12 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 
 == Changelog ==
 
+= 1.5.7 =
+* Fix: the Gmail bounce-forwarder Apps Script no longer reports policy/spam rejections ("message rejected / blocked", status class 5.7.x) as hard bounces — only clear 4.x (soft) and 5.x (hard) delivery failures are forwarded, so a valid address blocked on reputation grounds isn't wrongly suppressed or deleted.
+* Fix: the Gmail bounce-forwarder Apps Script now also records delivery-delay notifications (transient "delivery incomplete" DSNs, e.g. a recipient server timing out) as soft bounces — previously only final failures were logged, so these transient problems never appeared in the Activity Log.
+* Fix: repeated soft bounces now reliably promote to a hard bounce. Promotion counts soft bounces within a trailing 30-day window instead of a streak since the last successful send — the streak never accumulated for Gmail and other transports that accept a message before bouncing it, so persistently failing addresses were never suppressed.
+* Note: re-paste the Gmail script from Email Settings → Bounce handling to pick up both Gmail changes above.
+
 = 1.5.6 =
 * Fix: connecting Gmail or Microsoft via the popup now reliably saves the connection and refreshes the settings page. The popup completes on your own site (same origin) instead of a cross-origin bridge, so it survives the provider consent screen severing the popup's link to the opener.
 
@@ -357,6 +363,9 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 * Filter hooks for cooldown, HTTP timeouts, token refresh, MIME output, suppression catalog, and log retention.
 
 == Upgrade Notice ==
+
+= 1.5.7 =
+The Gmail bounce forwarder no longer flags "message blocked / rejected" policy refusals as hard bounces. If you use the Gmail bounce script, re-paste it from Email Settings → Bounce handling. No other action needed.
 
 = 1.5.6 =
 Fixes popup sign-in for Gmail and Microsoft not saving the connection or refreshing the page. No action needed on upgrade.

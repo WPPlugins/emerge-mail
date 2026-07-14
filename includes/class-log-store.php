@@ -439,10 +439,10 @@ class Log_Store {
 	/**
 	 * Undo a soft-to-hard promotion for $email: remove the synthetic
 	 * `send.bounce.hard.repeated_soft` row(s), which lifts suppression, and
-	 * delete just the single most recent soft bounce. That drops the streak
-	 * below the threshold so the address can send again, while leaving the rest
-	 * of the bounce history intact and granting one more delivery attempt before
-	 * it could be re-promoted — margin for a recipient that has recovered.
+	 * delete just the single most recent soft bounce. That drops the windowed
+	 * soft count below the threshold so the address can send again, while leaving
+	 * the rest of the bounce history intact and granting one more delivery attempt
+	 * before it could be re-promoted — margin for a recipient that has recovered.
 	 * Returns the number of rows removed.
 	 */
 	public function reset_soft_promotion( string $email ): int {
@@ -530,30 +530,27 @@ class Log_Store {
 	}
 
 	/**
-	 * Number of soft bounces logged for $email since its most recent successful
-	 * send — i.e. the current consecutive-soft streak, where any `send.success`
-	 * resets the count to zero. Backs soft-to-hard promotion. Counts the generic
-	 * `send.bounce.soft` type and its subtypes (e.g. `…soft.mailbox_full`).
+	 * Number of soft bounces logged for $email within the trailing $window_days.
+	 * Backs soft-to-hard promotion. Counts the generic `send.bounce.soft` type
+	 * and its subtypes (e.g. `…soft.mailbox_full`).
+	 *
+	 * Deliberately window-based rather than "since the last successful send":
+	 * transports that accept-then-bounce (notably the Gmail bridge, and any
+	 * provider that reports async bounces) log a `send.success` at relay-accept
+	 * time and the soft DSN arrives later, so a "reset on success" streak would
+	 * never grow past one. A trailing window measures persistence directly — a
+	 * mailbox that keeps producing soft DSNs is effectively dead regardless of
+	 * interleaved accepts — and old bounces age out on their own.
 	 */
-	public function consecutive_soft_count( string $email ): int {
+	public function recent_soft_count( string $email, int $window_days ): int {
 		$email = trim( $email );
-		if ( '' === $email ) {
+		if ( '' === $email || $window_days <= 0 ) {
 			return 0;
 		}
 		global $wpdb;
 		$table = self::table_name();
 
-		// The streak starts after the last successful delivery (0 = never
-		// delivered, so every logged soft bounce counts).
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; values bound via prepare.
-		$since = (int) $wpdb->get_var(
-			$wpdb->prepare(
-				"SELECT created_at FROM {$table} WHERE to_email = %s AND type = %s ORDER BY id DESC LIMIT 1",
-				$email,
-				Send_Event_Types::SENT
-			)
-		);
-
+		$since     = time() - ( $window_days * DAY_IN_SECONDS );
 		$soft_like = $wpdb->esc_like( Send_Event_Types::BOUNCE_SOFT ) . '%';
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; values bound via prepare.
 		return (int) $wpdb->get_var(
