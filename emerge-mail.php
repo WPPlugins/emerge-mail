@@ -1,9 +1,9 @@
 <?php
 /**
  * Plugin Name:       Emerge Mail
- * Plugin URI:        https://emerge.redigit.net/wp-mail
+ * Plugin URI:        https://emerge-email.com/wp-mail/
  * Description:       Route wp_mail through Gmail, Microsoft, SendGrid, Mailgun, Amazon SES, Brevo, or any SMTP server. OAuth or bring-your-own-key, with multi-mailbox failover.
- * Version:           1.5.7
+ * Version:           1.5.8
  * Requires at least: 6.0
  * Requires PHP:      8.1
  * Author:            Redigit
@@ -14,11 +14,11 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'EMERGE_MAIL_VERSION', '1.5.7' );
+define( 'EMERGE_MAIL_VERSION', '1.5.8' );
 define( 'EMERGE_MAIL_FILE', __FILE__ );
 define( 'EMERGE_MAIL_PATH', plugin_dir_path( __FILE__ ) );
 define( 'EMERGE_MAIL_URL', plugin_dir_url( __FILE__ ) );
-define( 'EMERGE_MAIL_OAUTH_BASE_URL', 'https://emerge.redigit.net' );
+define( 'EMERGE_MAIL_OAUTH_BASE_URL', 'https://app.emerge-email.com' );
 
 require_once EMERGE_MAIL_PATH . 'includes/class-plugin.php';
 

@@ -75,7 +75,7 @@ $emerge_provider_sender_help = array(
 <div class="wrap">
 	<h1>
 		<?php esc_html_e( 'Emerge Mail', 'emerge-mail' ); ?>
-		<a href="<?php echo esc_url( 'https://emerge.redigit.net/' ); ?>" target="_blank" rel="noopener noreferrer"
+		<a href="<?php echo esc_url( 'https://emerge-email.com/wp-mail/' ); ?>" target="_blank" rel="noopener noreferrer"
 			class="page-title-action" style="margin-left: 12px;">
 			<?php esc_html_e( 'Help &amp; docs', 'emerge-mail' ); ?>
 		</a>
