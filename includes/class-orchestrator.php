@@ -29,18 +29,32 @@ class Orchestrator {
 	 */
 	public const MAX_AUTH_FAILURES = 3;
 
+	/**
+	 * "Only when bulk sending" throttle: a send that starts less than this
+	 * many seconds after the previous one is treated as bulk and rotated.
+	 * 10s, not ~1-2s: it must also catch *paced* bulk — senders that pause a
+	 * few seconds between emails to respect provider limits (one every 5s is
+	 * ~17k/day, far past a Gmail mailbox's daily cap) — not just tight loops,
+	 * and the Activity Log's whole-second timestamps make a tiny window
+	 * imprecise. Truly occasional mail (password resets, contact forms) is
+	 * minutes apart; a site busy enough to send organically within 10s is
+	 * effectively bulk anyway. Filterable via `emerge_mail_bulk_interval`.
+	 */
+	public const BULK_INTERVAL_SECONDS = 10;
+
 	public function __construct(
 		private readonly Settings $settings,
 		private readonly Connection_Store $connections,
 		private readonly Provider_Factory $providers,
+		private readonly Log_Store $log_store,
 	) {}
 
 	/**
 	 * Send the message. Picks the Active connection first; on failure (or if
 	 * the Active connection is currently in cooldown), falls through to the
-	 * next-priority connection that isn't in cooldown. When throttle is
-	 * enabled, the initial pick is taken round-robin across all available
-	 * connections instead, skipping any in cooldown.
+	 * next-priority connection that isn't in cooldown. When throttle applies
+	 * (see should_rotate()), the initial pick is taken round-robin across all
+	 * available connections instead, skipping any in cooldown.
 	 *
 	 * Returning a WP_Error lets the caller (Mailer) fall back to WordPress's
 	 * default mail delivery.
@@ -48,7 +62,7 @@ class Orchestrator {
 	 * @return true|\WP_Error
 	 */
 	public function send( Message $message ) {
-		$use_round_robin = $this->settings->is_throttle_enabled();
+		$use_round_robin = $this->should_rotate();
 
 		$tried_ids = array();
 		$errors    = array();
@@ -73,6 +87,49 @@ class Orchestrator {
 			$tried_ids[] = (string) ( $connection['id'] ?? '' );
 			$errors[]    = $result->get_error_message();
 		}
+	}
+
+	/**
+	 * Whether this send rotates across connections. Throttle off: never.
+	 * "Always": every send (the original behaviour). "Only when bulk
+	 * sending": only when the previous send was under
+	 * BULK_INTERVAL_SECONDS (filterable) ago — an isolated email (password reset,
+	 * contact form) keeps using the first connection.
+	 *
+	 * "Previous send" comes from the Activity Log, which already records
+	 * every attempt — no extra write per email, and it spans requests (cron
+	 * batches, queue workers), which a static wouldn't. Its timestamps are
+	 * whole seconds, so the interval is approximate (±1s) — ample for telling
+	 * bulk from occasional mail. Sites that turn off
+	 * success logging (`emerge_mail_log_sends`) have no such record, so they
+	 * fall back to a non-autoloaded timestamp option written only here.
+	 */
+	private function should_rotate(): bool {
+		if ( ! $this->settings->is_throttle_enabled() ) {
+			return false;
+		}
+		if ( Settings::THROTTLE_MODE_BULK !== $this->settings->get_throttle_mode() ) {
+			return true;
+		}
+
+		/**
+		 * Seconds between sends below which mail counts as bulk for the
+		 * "Only when bulk sending" throttle.
+		 *
+		 * @param int $seconds Default 10.
+		 */
+		$interval = max( 1, (int) apply_filters( 'emerge_mail_bulk_interval', self::BULK_INTERVAL_SECONDS ) );
+
+		if ( apply_filters( 'emerge_mail_log_sends', true ) ) {
+			$last = $this->log_store->last_send_attempt_at( $interval );
+			return null !== $last && ( time() - $last ) < $interval;
+		}
+
+		$now  = microtime( true );
+		$last = (float) get_option( Settings::OPTION_LAST_SEND_AT, 0 );
+		update_option( Settings::OPTION_LAST_SEND_AT, $now, false );
+
+		return $last > 0 && ( $now - $last ) < $interval;
 	}
 
 	/**

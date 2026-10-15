@@ -8,6 +8,11 @@ class Settings {
 
 	public const OPTION_ENC_KEY        = 'emerge_mail_encryption_key';
 	public const OPTION_THROTTLE_BULK  = 'emerge_mail_throttle_bulk';
+	public const OPTION_THROTTLE_MODE  = 'emerge_mail_throttle_mode';
+	// Fallback "previous send" time for the bulk-only throttle, used only
+	// when success logging is off — normally the Activity Log supplies it
+	// (see Orchestrator::should_rotate()).
+	public const OPTION_LAST_SEND_AT   = 'emerge_mail_last_send_at';
 	public const OPTION_IGNORE_FROM    = 'emerge_mail_ignore_from';
 	public const OPTION_FROM_NAME      = 'emerge_mail_from_name';
 	public const OPTION_REPLY_TO_ADMIN = 'emerge_mail_reply_to_admin';
@@ -19,8 +24,22 @@ class Settings {
 		return rtrim( EMERGE_MAIL_OAUTH_BASE_URL, '/' );
 	}
 
+	/** Throttle mode: rotate on every send (the original behaviour). */
+	public const THROTTLE_MODE_ALWAYS = 'always';
+	/** Throttle mode: rotate only during bursts — see Orchestrator::should_rotate(). */
+	public const THROTTLE_MODE_BULK = 'bulk';
+
 	public function is_throttle_enabled(): bool {
 		return (bool) get_option( self::OPTION_THROTTLE_BULK, false );
+	}
+
+	/**
+	 * When throttling applies. Defaults to "always" so sites that enabled
+	 * throttle before the mode existed keep exactly the same behaviour.
+	 */
+	public function get_throttle_mode(): string {
+		$mode = (string) get_option( self::OPTION_THROTTLE_MODE, self::THROTTLE_MODE_ALWAYS );
+		return self::THROTTLE_MODE_BULK === $mode ? self::THROTTLE_MODE_BULK : self::THROTTLE_MODE_ALWAYS;
 	}
 
 	public function is_ignore_from_enabled(): bool {
@@ -77,6 +96,10 @@ class Settings {
 	public function update( array $data ): void {
 		if ( array_key_exists( 'throttle_bulk', $data ) ) {
 			update_option( self::OPTION_THROTTLE_BULK, (bool) $data['throttle_bulk'], false );
+		}
+		if ( array_key_exists( 'throttle_mode', $data ) ) {
+			$mode = self::THROTTLE_MODE_BULK === $data['throttle_mode'] ? self::THROTTLE_MODE_BULK : self::THROTTLE_MODE_ALWAYS;
+			update_option( self::OPTION_THROTTLE_MODE, $mode, false );
 		}
 		if ( array_key_exists( 'ignore_from', $data ) ) {
 			update_option( self::OPTION_IGNORE_FROM, (bool) $data['ignore_from'], false );

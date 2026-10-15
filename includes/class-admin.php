@@ -109,8 +109,8 @@ class Admin {
 		);
 		add_submenu_page(
 			self::PAGE_SLUG,
-			__( 'Connections', 'emerge-mail' ),
-			__( 'Connections', 'emerge-mail' ),
+			__( 'Senders', 'emerge-mail' ),
+			__( 'Senders', 'emerge-mail' ),
 			'manage_options',
 			self::PAGE_SLUG,
 			array( $this, 'render_page' )
@@ -176,6 +176,9 @@ class Admin {
 			$this->settings->update(
 				array(
 					'throttle_bulk'  => ! empty( $_POST['emerge_throttle_bulk'] ),
+					'throttle_mode'  => isset( $_POST['emerge_throttle_mode'] )
+						? sanitize_key( wp_unslash( $_POST['emerge_throttle_mode'] ) )
+						: Settings::THROTTLE_MODE_ALWAYS,
 					'ignore_from'    => ! empty( $_POST['emerge_ignore_from'] ),
 					'reply_to_admin' => ! empty( $_POST['emerge_reply_to_admin'] ),
 					'from_name'      => $from_name,
@@ -716,6 +719,7 @@ class Admin {
 		}
 
 		$throttle_bulk    = $this->settings->is_throttle_enabled();
+		$throttle_mode    = $this->settings->get_throttle_mode();
 		$ignore_from      = $this->settings->is_ignore_from_enabled();
 		$reply_to_admin   = $this->settings->is_reply_to_admin_enabled();
 		$from_name        = $this->settings->get_from_name();

@@ -564,6 +564,32 @@ class Log_Store {
 	}
 
 	/**
+	 * When the most recent send attempt (success or provider error) was
+	 * logged, if within the last $within_seconds — else null. Backs the
+	 * "Only when bulk sending" throttle (Orchestrator::should_rotate()), which
+	 * runs on every wp_mail() call, so it reads only a few-seconds slice of
+	 * the `created_at` index. Bounce rows are excluded: webhook bounces arrive
+	 * asynchronously and say nothing about when the site last sent.
+	 */
+	public function last_send_attempt_at( int $within_seconds ): ?int {
+		global $wpdb;
+		$table = self::table_name();
+
+		$since      = time() - max( 1, $within_seconds );
+		$error_like = $wpdb->esc_like( 'send.error.' ) . '%';
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; values bound via prepare.
+		$last = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT created_at FROM {$table} WHERE created_at >= %d AND ( type = %s OR type LIKE %s ) ORDER BY created_at DESC LIMIT 1",
+				$since,
+				Send_Event_Types::SENT,
+				$error_like
+			)
+		);
+		return null === $last ? null : (int) $last;
+	}
+
+	/**
 	 * Whether $email has any logged bounce of one of the given type prefixes.
 	 * Backs the opt-in recipient-suppression check, so it must be cheap — it's
 	 * an existence probe (`SELECT 1 ... LIMIT 1`) on the `to_email` index.

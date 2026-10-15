@@ -10,6 +10,8 @@ global $wpdb;
 foreach (
 	array(
 		'emerge_mail_throttle_bulk',
+		'emerge_mail_throttle_mode',
+		'emerge_mail_last_send_at',
 		'emerge_mail_ignore_from',
 		'emerge_mail_from_name',
 		'emerge_mail_reply_to_admin',

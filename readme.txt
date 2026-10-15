@@ -1,10 +1,10 @@
 === Emerge Mail ===
 Contributors: redigit
 Tags: gmail, oauth, smtp, transactional-email, sendgrid
-Requires at least: 6.0
-Tested up to: 7.0
+Requires at least: 5.9
+Tested up to: 7.1.3
 Requires PHP: 8.1
-Stable tag: 1.5.8
+Stable tag: 1.5.9
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -41,7 +41,7 @@ Most SMTP plugins send and forget. Emerge Mail closes the loop — it captures *
 * **Seven providers** (above), all sharing the same routing, failover, and From-email overrides.
 * **Multiple connections per site** with automatic failover. Enabled connections are tried in order; if one fails, the next is used, with a 1-hour cooldown on failed connections. Mix-and-match across providers — e.g. SendGrid first, an SMTP fallback, and a Gmail mailbox as the last-resort backup.
 * **Enable / disable per connection**: a checkbox to include or exclude any mailbox from sending — failover and throttle both — without disconnecting it.
-* **Optional connection throttle**: rotate across all enabled connections instead of always using the first.
+* **Optional throttle**: rotate across all enabled connections instead of always using the first — on every email, or only when emails go out in quick succession (bulk sending).
 * **Per-connection From email override** for verified send-as aliases / verified senders.
 * **Configurable sender defaults**: a custom From name and an opt-in "Reply-To = admin email when sender differs" setting.
 * **Full `wp_mail` compatibility**: To/Cc/Bcc (including from headers), HTML bodies, multipart alternative, attachments, custom headers, RFC 2822 address formats including comma-separated lists and quoted display names, non-UTF-8 charsets.
@@ -107,13 +107,13 @@ The plugin returns an error from its `pre_wp_mail` hook, which causes WordPress 
 
 = Can I send from multiple accounts? =
 
-Yes. Connect as many as you like, mixing providers freely — e.g. a SendGrid account, a Gmail mailbox, and an SMTP server as a last-resort fallback. Enabled connections are tried in failover order; if a send fails (or a connection is in cooldown after a recent error), the plugin automatically falls through to the next enabled connection. Untick a connection's **Enabled** checkbox in the Connections table to take it out of rotation without disconnecting it.
+Yes. Connect as many as you like, mixing providers freely — e.g. a SendGrid account, a Gmail mailbox, and an SMTP server as a last-resort fallback. Enabled connections are tried in failover order; if a send fails (or a connection is in cooldown after a recent error), the plugin automatically falls through to the next enabled connection. Untick a connection's **Enabled** checkbox in the Senders table to take it out of rotation without disconnecting it.
 
-For high-volume sites, turn on **Throttle connections** in Sender settings to spread sends across all enabled connections instead of always using the first.
+For high-volume sites, turn on **Throttle** in Sender settings to spread sends across all enabled connections instead of always using the first. Choose **Always** to rotate on every email, or **Only when bulk sending** to rotate only when emails go out less than 10 seconds apart — occasional emails then keep using your first connection. Developers can change the 10-second window with the `emerge_mail_bulk_interval` filter.
 
 = Can I override the From email? =
 
-Yes. Enter a different address in the **From email** column on the Connections table. It must be a sender that the provider has authorized for this account — a verified send-as alias for Gmail/Microsoft, a verified sender or domain for SendGrid / Mailgun / Amazon SES / Brevo, or whatever the SMTP server allows. Sends from an unauthorized address will be rejected by the provider.
+Yes. Enter a different address in the **From email** column on the Senders table. It must be a sender that the provider has authorized for this account — a verified send-as alias for Gmail/Microsoft, a verified sender or domain for SendGrid / Mailgun / Amazon SES / Brevo, or whatever the SMTP server allows. Sends from an unauthorized address will be rejected by the provider.
 
 = Can I customize the From display name? =
 
@@ -270,15 +270,19 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 
 == Screenshots ==
 
-1. Connections table with per-connection Enabled checkbox, per-row From email override, last-error column, Send test and Disconnect actions.
+1. Senders table with per-connection Enabled checkbox, per-row From email override, last-error column, Send test and Disconnect actions.
 2. Connect Gmail / Connect Microsoft buttons with provider logos.
-3. Sender settings: From name, Reply-To, Throttle connections, and From header options.
+3. Sender settings: From name, Reply-To, Throttle, and From header options.
 4. Email Controls: opt-in suppression of WordPress core admin/editor self-notifications.
 5. Activity Log: suppressed notifications, provider send errors, and recipient bounces in one table with type and severity filters.
 6. Bounce handling: one auto-detecting webhook URL for SendGrid / Mailgun / Brevo / SES, plus the Gmail Apps Script bridge.
 7. Site-wide admin notice surfaced when a connection has failed recently.
 
 == Changelog ==
+
+= 1.5.9 =
+* New: Throttle now has two modes — **Always** (rotate on every email, as before) and **Only when bulk sending** (rotate only when emails go out less than 10 seconds apart, so occasional emails keep using the first connection; adjustable with the `emerge_mail_bulk_interval` filter). Existing throttle settings keep the Always behaviour.
+* Changed: minimum WordPress version lowered to 5.9 (the first release compatible with the plugin's PHP 8.1 requirement); tested up to WordPress 7.1.3.
 
 = 1.5.8 =
 * Changed: moved documentation, terms, and privacy policy links to emerge-email.com, and the OAuth proxy to app.emerge-email.com.
@@ -367,8 +371,5 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 
 == Upgrade Notice ==
 
-= 1.5.7 =
-The Gmail bounce forwarder no longer flags "message blocked / rejected" policy refusals as hard bounces. If you use the Gmail bounce script, re-paste it from Email Settings → Bounce handling. No other action needed.
-
-= 1.5.6 =
-Fixes popup sign-in for Gmail and Microsoft not saving the connection or refreshing the page. No action needed on upgrade.
+= 1.5.9 =
+Adds an "Only when bulk sending" throttle mode. Existing throttle settings are unchanged. No action needed.

@@ -65,8 +65,8 @@ final class Plugin {
 		$oauth->register();
 
 		$providers    = new Providers\Provider_Factory( $settings, $oauth );
-		$orchestrator = new Orchestrator( $settings, $connections, $providers );
 		$log_store    = new Log_Store();
+		$orchestrator = new Orchestrator( $settings, $connections, $providers, $log_store );
 		$suppressor   = new Recipient_Suppressor( $settings, $log_store );
 		$promoter     = new Soft_Bounce_Promoter( $log_store );
 

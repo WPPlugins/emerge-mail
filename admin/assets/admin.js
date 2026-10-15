@@ -181,6 +181,21 @@
 		} );
 	}
 
+	// A checkbox with data-emerge-reveal="<id>" shows/hides that element as
+	// it's toggled (e.g. Throttle → its "Always / Only when bulk sending"
+	// options). The view renders the initial state server-side.
+	function bindRevealToggles() {
+		document.querySelectorAll( 'input[type="checkbox"][data-emerge-reveal]' ).forEach( function ( box ) {
+			var target = document.getElementById( box.getAttribute( 'data-emerge-reveal' ) );
+			if ( ! target ) {
+				return;
+			}
+			box.addEventListener( 'change', function () {
+				target.hidden = ! box.checked;
+			} );
+		} );
+	}
+
 	function bindCopyButtons() {
 		var buttons = document.querySelectorAll( '[data-emerge-copy-target]' );
 		if ( ! buttons.length ) {
@@ -228,6 +243,7 @@
 			bindOAuthCompletionListener();
 			bindScriptToggles();
 			bindCopyButtons();
+			bindRevealToggles();
 		} );
 	} else {
 		bindDisconnectConfirm();
@@ -237,5 +253,6 @@
 		bindOAuthCompletionListener();
 		bindScriptToggles();
 		bindCopyButtons();
+		bindRevealToggles();
 	}
 } )();

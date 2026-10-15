@@ -33,3 +33,9 @@
 	flex-shrink: 0;
 }
 .emerge-script-button + .emerge-script-button { margin-left: 6px; }
+
+/* Throttle → "Always / Only when bulk sending" options, indented under the checkbox. */
+.emerge-throttle-mode { margin: 10px 0 0 24px; }
+.emerge-throttle-mode[hidden] { display: none; }
+.emerge-throttle-mode label { display: block; margin-top: 6px; }
+.emerge-throttle-mode .description { margin: 2px 0 0 24px; }

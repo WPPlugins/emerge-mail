@@ -1,6 +1,7 @@
 <?php
 /**
  * @var bool   $throttle_bulk
+ * @var string $throttle_mode
  * @var bool   $ignore_from
  * @var bool   $reply_to_admin
  * @var string $from_name
@@ -28,7 +29,7 @@ foreach ( $connections as $emerge_conn ) {
 
 // Action icons (Send / Trash / Reconnect) used on each connection row.
 // Provider logos live in Provider_Factory::logo_svg() so they're shared
-// between the connect buttons and the Connections table.
+// between the connect buttons and the Senders table.
 $emerge_send_icon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
 	. '<line x1="22" y1="2" x2="11" y2="13"/>'
 	. '<polygon points="22 2 15 22 11 13 2 9 22 2"/>'
@@ -154,7 +155,7 @@ $emerge_provider_sender_help = array(
 								/* translators: %s: provider display name (e.g. SendGrid) — used as a placeholder hint for an optional connection nickname */
 								echo esc_attr( sprintf( __( '%s – Marketing', 'emerge-mail' ), $emerge_provider_name ) );
 							?>" />
-							<p class="description"><?php esc_html_e( 'Optional nickname for this connection. Helpful when you have more than one of the same provider — shown as the row identity in the Connections table.', 'emerge-mail' ); ?></p>
+							<p class="description"><?php esc_html_e( 'Optional nickname for this connection. Helpful when you have more than one of the same provider — shown as the row identity in the Senders table.', 'emerge-mail' ); ?></p>
 						</td>
 					</tr>
 
@@ -304,7 +305,7 @@ $emerge_provider_sender_help = array(
 		<?php wp_nonce_field( 'emerge_mail_settings' ); ?>
 
 		<?php if ( $emerge_has_connections ) : ?>
-			<h2><?php esc_html_e( 'Connections', 'emerge-mail' ); ?></h2>
+			<h2><?php esc_html_e( 'Senders', 'emerge-mail' ); ?></h2>
 			<p class="description">
 				<?php esc_html_e( 'Tick Enabled to include a connection when sending. Unchecked connections are kept but skipped — a quick way to take one out of rotation without disconnecting it. With failover, enabled connections are tried in order; with Throttle on, sends rotate across all enabled connections.', 'emerge-mail' ); ?>
 			</p>
@@ -555,22 +556,41 @@ $emerge_provider_sender_help = array(
 				</tr>
 				<?php if ( $emerge_enabled_count >= 2 ) : ?>
 				<tr>
-					<th scope="row"><?php esc_html_e( 'Throttle connections', 'emerge-mail' ); ?></th>
+					<th scope="row"><?php esc_html_e( 'Throttle', 'emerge-mail' ); ?></th>
 					<td>
 						<fieldset>
-							<legend class="screen-reader-text"><span><?php esc_html_e( 'Throttle connections', 'emerge-mail' ); ?></span></legend>
+							<legend class="screen-reader-text"><span><?php esc_html_e( 'Throttle', 'emerge-mail' ); ?></span></legend>
 							<label for="emerge_throttle_bulk">
 								<input type="checkbox" id="emerge_throttle_bulk" name="emerge_throttle_bulk" value="1"
+									data-emerge-reveal="emerge-throttle-mode"
 									<?php checked( $throttle_bulk ); ?> />
-								<?php esc_html_e( 'Throttle connections by rotating through all enabled connections instead of always sending through the first one. Use the Enabled checkboxes above to include or exclude specific connections.', 'emerge-mail' ); ?>
+								<?php esc_html_e( 'Throttle connections by rotating through all enabled connections instead of always sending through the first one.', 'emerge-mail' ); ?>
 							</label>
+						</fieldset>
+						<fieldset id="emerge-throttle-mode" class="emerge-throttle-mode"<?php echo $throttle_bulk ? '' : ' hidden'; ?>>
+							<legend class="screen-reader-text"><span><?php esc_html_e( 'When to throttle', 'emerge-mail' ); ?></span></legend>
+							<label for="emerge_throttle_mode_always">
+								<input type="radio" id="emerge_throttle_mode_always" name="emerge_throttle_mode" value="<?php echo esc_attr( \Emerge_Mail\Settings::THROTTLE_MODE_ALWAYS ); ?>"
+									<?php checked( $throttle_mode, \Emerge_Mail\Settings::THROTTLE_MODE_ALWAYS ); ?> />
+								<?php esc_html_e( 'Always', 'emerge-mail' ); ?>
+							</label>
+							<p class="description"><?php esc_html_e( 'Every email rotates to the next enabled connection.', 'emerge-mail' ); ?></p>
+							<label for="emerge_throttle_mode_bulk">
+								<input type="radio" id="emerge_throttle_mode_bulk" name="emerge_throttle_mode" value="<?php echo esc_attr( \Emerge_Mail\Settings::THROTTLE_MODE_BULK ); ?>"
+									<?php checked( $throttle_mode, \Emerge_Mail\Settings::THROTTLE_MODE_BULK ); ?> />
+								<?php esc_html_e( 'Only when bulk sending', 'emerge-mail' ); ?>
+							</label>
+							<p class="description"><?php esc_html_e( 'Rotate only when emails go out in quick succession (less than 10 seconds apart), such as a loop, batch, or queue. Occasional emails keep using the first connection.', 'emerge-mail' ); ?></p>
 						</fieldset>
 					</td>
 				</tr>
 				<?php elseif ( $throttle_bulk ) : ?>
 					<?php /* Toggle hidden — fewer than two enabled connections, where throttle has no effect. Preserve the saved preference so it returns intact once a second connection is enabled. */ ?>
 				<tr style="display:none;">
-					<td colspan="2"><input type="hidden" name="emerge_throttle_bulk" value="1" /></td>
+					<td colspan="2">
+						<input type="hidden" name="emerge_throttle_bulk" value="1" />
+						<input type="hidden" name="emerge_throttle_mode" value="<?php echo esc_attr( $throttle_mode ); ?>" />
+					</td>
 				</tr>
 				<?php endif; ?>
 				<tr>
