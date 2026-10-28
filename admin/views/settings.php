@@ -11,6 +11,11 @@
  * @var string $gmail_popup_url
  * @var string $ms_url
  * @var string $ms_popup_url
+ * @var bool   $platform_linked
+ * @var array<string, mixed>|null $platform_account
+ * @var string $platform_app_url
+ * @var string $platform_connect_url
+ * @var string $platform_connect_popup_url
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -53,25 +58,6 @@ $emerge_reconnect_icon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="
 // the kses spec in two places.
 $emerge_allowed_svg = \Emerge_Mail\Providers\Provider_Factory::allowed_logo_tags();
 
-$emerge_available_providers = \Emerge_Mail\Providers\Provider_Factory::available_provider_ids();
-
-// Provider-specific help-link URLs surfaced on each connect form so first
-// time operators know where to find / verify the credentials they're being
-// asked to paste.
-$emerge_provider_help = array(
-	'sendgrid' => 'https://app.sendgrid.com/settings/api_keys',
-	'mailgun'  => 'https://app.mailgun.com/app/account/security/api_keys',
-	'ses'      => 'https://docs.aws.amazon.com/ses/latest/dg/smtp-credentials.html',
-	'brevo'    => 'https://app.brevo.com/settings/keys/api',
-	'smtp'     => 'https://wordpress.org/documentation/article/email-from-wordpress/',
-);
-
-$emerge_provider_sender_help = array(
-	'sendgrid' => 'https://app.sendgrid.com/settings/sender_auth',
-	'mailgun'  => 'https://app.mailgun.com/app/sending/domains',
-	'ses'      => 'https://docs.aws.amazon.com/ses/latest/dg/creating-identities.html',
-	'brevo'    => 'https://app.brevo.com/senders/list',
-);
 ?>
 <div class="wrap">
 	<h1>
@@ -82,230 +68,43 @@ $emerge_provider_sender_help = array(
 		</a>
 	</h1>
 
-	<h2><?php esc_html_e( 'Connect email accounts', 'emerge-mail' ); ?></h2>
-	<p class="description">
-		<?php esc_html_e( 'Sign in with Gmail or Microsoft for OAuth-managed delivery, or paste credentials from your existing SendGrid, Mailgun, Amazon SES, Brevo, or any SMTP server. All connections share the same routing, failover, and From-email overrides.', 'emerge-mail' ); ?>
-	</p>
-	<p class="emerge-connect-buttons">
-		<?php
-		foreach ( $emerge_available_providers as $emerge_provider_id ) :
-			$emerge_provider_name = \Emerge_Mail\Providers\Provider_Factory::display_name( $emerge_provider_id );
-			$emerge_provider_logo = \Emerge_Mail\Providers\Provider_Factory::logo_svg( $emerge_provider_id );
-			if ( 'gmail' === $emerge_provider_id ) :
-				?>
-				<a class="button emerge-provider-button"
-					href="<?php echo esc_url( $gmail_url ); ?>"
-					data-emerge-oauth-popup="<?php echo esc_url( $gmail_popup_url ); ?>">
-					<?php echo wp_kses( $emerge_provider_logo, $emerge_allowed_svg ); ?>
-					<span><?php echo esc_html( $emerge_provider_name ); ?></span>
-				</a>
-				<?php
-			elseif ( 'microsoft' === $emerge_provider_id ) :
-				?>
-				<a class="button emerge-provider-button"
-					href="<?php echo esc_url( $ms_url ); ?>"
-					data-emerge-oauth-popup="<?php echo esc_url( $ms_popup_url ); ?>">
-					<?php echo wp_kses( $emerge_provider_logo, $emerge_allowed_svg ); ?>
-					<span><?php echo esc_html( $emerge_provider_name ); ?></span>
-				</a>
-				<?php
-			else :
-				?>
-				<button type="button"
-					class="button emerge-provider-button"
-					data-emerge-toggle-form="emerge-connect-<?php echo esc_attr( $emerge_provider_id ); ?>">
-					<?php echo wp_kses( $emerge_provider_logo, $emerge_allowed_svg ); ?>
-					<span><?php echo esc_html( $emerge_provider_name ); ?></span>
-				</button>
-				<?php
-			endif;
-		endforeach;
-		?>
-	</p>
+	<?php include __DIR__ . '/emerge-card.php'; ?>
+
+	<?php if ( $platform_linked && is_array( $platform_account ) ) : ?>
+		<?php include __DIR__ . '/emerge-senders.php'; ?>
+	<?php endif; ?>
 
 	<?php
-	foreach ( $emerge_available_providers as $emerge_provider_id ) :
-		if ( ! \Emerge_Mail\Providers\Provider_Factory::is_api_key_provider( $emerge_provider_id ) ) {
-			continue;
-		}
-		$emerge_provider_name    = \Emerge_Mail\Providers\Provider_Factory::display_name( $emerge_provider_id );
-		$emerge_key_docs_url     = $emerge_provider_help[ $emerge_provider_id ] ?? '';
-		$emerge_sender_docs_url  = $emerge_provider_sender_help[ $emerge_provider_id ] ?? '';
-		?>
-		<form method="post"
-			id="emerge-connect-<?php echo esc_attr( $emerge_provider_id ); ?>"
-			class="emerge-connect-form"
-			style="display:none;">
-			<?php wp_nonce_field( 'emerge_mail_connect_api_key' ); ?>
-			<input type="hidden" name="emerge_mail_connect_api_key" value="1" />
-			<input type="hidden" name="provider" value="<?php echo esc_attr( $emerge_provider_id ); ?>" />
-
-			<h3 style="margin-bottom: 8px;">
-				<?php
-				/* translators: %s: provider display name (e.g. SendGrid) */
-				printf( esc_html__( 'Connect %s', 'emerge-mail' ), esc_html( $emerge_provider_name ) );
-				?>
-			</h3>
-			<table class="form-table" role="presentation">
-				<tbody>
-					<tr>
-						<th scope="row"><label for="<?php echo esc_attr( $emerge_provider_id ); ?>_label"><?php esc_html_e( 'Label', 'emerge-mail' ); ?></label></th>
-						<td>
-							<input type="text" id="<?php echo esc_attr( $emerge_provider_id ); ?>_label" name="label" class="regular-text" maxlength="80" placeholder="<?php
-								/* translators: %s: provider display name (e.g. SendGrid) — used as a placeholder hint for an optional connection nickname */
-								echo esc_attr( sprintf( __( '%s – Marketing', 'emerge-mail' ), $emerge_provider_name ) );
-							?>" />
-							<p class="description"><?php esc_html_e( 'Optional nickname for this connection. Helpful when you have more than one of the same provider — shown as the row identity in the Senders table.', 'emerge-mail' ); ?></p>
-						</td>
-					</tr>
-
-					<?php if ( 'sendgrid' === $emerge_provider_id || 'brevo' === $emerge_provider_id ) : ?>
-						<tr>
-							<th scope="row"><label for="<?php echo esc_attr( $emerge_provider_id ); ?>_api_key"><?php esc_html_e( 'API key', 'emerge-mail' ); ?></label></th>
-							<td>
-								<input type="password" id="<?php echo esc_attr( $emerge_provider_id ); ?>_api_key" name="api_key" class="regular-text" required autocomplete="off" />
-								<p class="description">
-									<?php
-									if ( 'sendgrid' === $emerge_provider_id ) {
-										esc_html_e( 'Needs Mail Send permission.', 'emerge-mail' );
-									} else {
-										esc_html_e( 'Use a v3 API key.', 'emerge-mail' );
-									}
-									if ( '' !== $emerge_key_docs_url ) {
-										echo ' ';
-										printf(
-											'<a href="%s" target="_blank" rel="noopener noreferrer">%s</a>',
-											esc_url( $emerge_key_docs_url ),
-											esc_html__( 'Where do I find this?', 'emerge-mail' )
-										);
-									}
-									?>
-								</p>
-							</td>
-						</tr>
-					<?php elseif ( 'mailgun' === $emerge_provider_id ) : ?>
-						<tr>
-							<th scope="row"><label for="mailgun_api_key"><?php esc_html_e( 'API key', 'emerge-mail' ); ?></label></th>
-							<td>
-								<input type="password" id="mailgun_api_key" name="api_key" class="regular-text" required autocomplete="off" />
-								<p class="description">
-									<?php esc_html_e( 'Use the Private API key.', 'emerge-mail' ); ?>
-									<?php if ( '' !== $emerge_key_docs_url ) : ?>
-										<a href="<?php echo esc_url( $emerge_key_docs_url ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Where do I find this?', 'emerge-mail' ); ?></a>
-									<?php endif; ?>
-								</p>
-							</td>
-						</tr>
-						<tr>
-							<th scope="row"><label for="mailgun_domain"><?php esc_html_e( 'Sending domain', 'emerge-mail' ); ?></label></th>
-							<td>
-								<input type="text" id="mailgun_domain" name="domain" class="regular-text" required placeholder="mg.example.com" />
-								<p class="description">
-									<?php esc_html_e( 'A verified domain in your Mailgun account.', 'emerge-mail' ); ?>
-									<?php if ( '' !== $emerge_sender_docs_url ) : ?>
-										<a href="<?php echo esc_url( $emerge_sender_docs_url ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Verify a domain →', 'emerge-mail' ); ?></a>
-									<?php endif; ?>
-								</p>
-							</td>
-						</tr>
-						<tr>
-							<th scope="row"><label for="mailgun_region"><?php esc_html_e( 'Region', 'emerge-mail' ); ?></label></th>
-							<td>
-								<select id="mailgun_region" name="region">
-									<option value="us"><?php esc_html_e( 'US (api.mailgun.net)', 'emerge-mail' ); ?></option>
-									<option value="eu"><?php esc_html_e( 'EU (api.eu.mailgun.net)', 'emerge-mail' ); ?></option>
-								</select>
-							</td>
-						</tr>
-					<?php elseif ( 'ses' === $emerge_provider_id ) : ?>
-						<tr>
-							<th scope="row"><label for="ses_access_key_id"><?php esc_html_e( 'Access key ID', 'emerge-mail' ); ?></label></th>
-							<td><input type="text" id="ses_access_key_id" name="access_key_id" class="regular-text" required autocomplete="off" /></td>
-						</tr>
-						<tr>
-							<th scope="row"><label for="ses_secret_access_key"><?php esc_html_e( 'Secret access key', 'emerge-mail' ); ?></label></th>
-							<td>
-								<input type="password" id="ses_secret_access_key" name="secret_access_key" class="regular-text" required autocomplete="off" />
-								<p class="description">
-									<?php esc_html_e( 'IAM user / role with the ses:SendEmail and ses:GetAccount permissions.', 'emerge-mail' ); ?>
-									<?php if ( '' !== $emerge_key_docs_url ) : ?>
-										<a href="<?php echo esc_url( $emerge_key_docs_url ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'IAM setup guide →', 'emerge-mail' ); ?></a>
-									<?php endif; ?>
-								</p>
-							</td>
-						</tr>
-						<tr>
-							<th scope="row"><label for="ses_region"><?php esc_html_e( 'Region', 'emerge-mail' ); ?></label></th>
-							<td>
-								<input type="text" id="ses_region" name="region" class="regular-text" required placeholder="us-east-1" />
-								<p class="description">
-									<?php esc_html_e( 'The AWS region where your SES identity is verified (e.g. us-east-1, eu-west-1).', 'emerge-mail' ); ?>
-									<?php if ( '' !== $emerge_sender_docs_url ) : ?>
-										<a href="<?php echo esc_url( $emerge_sender_docs_url ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Verify an identity →', 'emerge-mail' ); ?></a>
-									<?php endif; ?>
-								</p>
-							</td>
-						</tr>
-					<?php elseif ( 'smtp' === $emerge_provider_id ) : ?>
-						<tr>
-							<th scope="row"><label for="smtp_host"><?php esc_html_e( 'Host', 'emerge-mail' ); ?></label></th>
-							<td><input type="text" id="smtp_host" name="host" class="regular-text" required placeholder="smtp.example.com" /></td>
-						</tr>
-						<tr>
-							<th scope="row"><label for="smtp_port"><?php esc_html_e( 'Port', 'emerge-mail' ); ?></label></th>
-							<td>
-								<input type="number" id="smtp_port" name="port" min="1" max="65535" class="small-text" value="587" required />
-								<p class="description"><?php esc_html_e( 'Typically 587 for STARTTLS, 465 for SSL, 25 for unencrypted (not recommended).', 'emerge-mail' ); ?></p>
-							</td>
-						</tr>
-						<tr>
-							<th scope="row"><label for="smtp_encryption"><?php esc_html_e( 'Encryption', 'emerge-mail' ); ?></label></th>
-							<td>
-								<select id="smtp_encryption" name="encryption">
-									<option value="tls" selected><?php esc_html_e( 'STARTTLS', 'emerge-mail' ); ?></option>
-									<option value="ssl"><?php esc_html_e( 'SSL', 'emerge-mail' ); ?></option>
-									<option value="none"><?php esc_html_e( 'None (not recommended)', 'emerge-mail' ); ?></option>
-								</select>
-							</td>
-						</tr>
-						<tr>
-							<th scope="row"><label for="smtp_username"><?php esc_html_e( 'Username', 'emerge-mail' ); ?></label></th>
-							<td><input type="text" id="smtp_username" name="username" class="regular-text" autocomplete="off" /></td>
-						</tr>
-						<tr>
-							<th scope="row"><label for="smtp_password"><?php esc_html_e( 'Password', 'emerge-mail' ); ?></label></th>
-							<td>
-								<input type="password" id="smtp_password" name="password" class="regular-text" autocomplete="off" />
-								<p class="description"><?php esc_html_e( 'Leave both username and password blank for unauthenticated relay.', 'emerge-mail' ); ?></p>
-							</td>
-						</tr>
-					<?php endif; ?>
-					<tr>
-						<th scope="row"><label for="<?php echo esc_attr( $emerge_provider_id ); ?>_from_email"><?php esc_html_e( 'From email', 'emerge-mail' ); ?></label></th>
-						<td>
-							<input type="email" id="<?php echo esc_attr( $emerge_provider_id ); ?>_from_email" name="from_email" class="regular-text" required placeholder="you@example.com" />
-							<p class="description">
-								<?php esc_html_e( 'A verified sender address with this provider. Outbound mail will use this as the From header.', 'emerge-mail' ); ?>
-								<?php if ( '' !== $emerge_sender_docs_url && 'mailgun' !== $emerge_provider_id && 'ses' !== $emerge_provider_id ) : ?>
-									<a href="<?php echo esc_url( $emerge_sender_docs_url ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Verify a sender →', 'emerge-mail' ); ?></a>
-								<?php endif; ?>
-							</p>
-						</td>
-					</tr>
-				</tbody>
-			</table>
+	// Direct connections (Gmail, SMTP, SES… set up on the site itself) are
+	// retired: since 2.0 new ones can't be added, and 2.1 removes them. A site
+	// that already had some keeps sending through them until then — as the
+	// fallback once Emerge is connected, or on their own until it is.
+	?>
+	<?php if ( $emerge_has_connections ) : ?>
+		<div class="notice notice-warning inline emerge-retire-note">
 			<p>
-				<button type="submit" class="button button-primary"><?php esc_html_e( 'Add connection', 'emerge-mail' ); ?></button>
-				<button type="button" class="button" data-emerge-toggle-form="emerge-connect-<?php echo esc_attr( $emerge_provider_id ); ?>"><?php esc_html_e( 'Cancel', 'emerge-mail' ); ?></button>
+				<strong><?php esc_html_e( 'Direct email connections end in Emerge Mail 2.1', 'emerge-mail' ); ?></strong><br />
+				<?php
+				echo $platform_linked
+					? esc_html(
+						sprintf(
+							/* translators: %d: number of email connections */
+							_n( 'Your %d earlier email connection is kept as a fallback for when Emerge can’t send, until Emerge Mail 2.1 removes it. After that, WordPress’s default mail is the fallback. Add the same account as a sender in Emerge to keep using it.', 'Your %d earlier email connections are kept as a fallback for when Emerge can’t send, until Emerge Mail 2.1 removes them. After that, WordPress’s default mail is the fallback. Add the same accounts as senders in Emerge to keep using them.', count( $connections ), 'emerge-mail' ),
+							(int) count( $connections )
+						)
+					)
+					: esc_html__( 'Your site’s email still sends through the connections below, but Emerge Mail 2.1 removes them and new ones can’t be added. Connect Emerge above and add the same accounts as senders there — free for up to 300 emails a day. Until 2.1, these connections stay on as the fallback.', 'emerge-mail' );
+				?>
 			</p>
-		</form>
-	<?php endforeach; ?>
+		</div>
+	<?php endif; ?>
 
 	<form method="post">
 		<?php wp_nonce_field( 'emerge_mail_settings' ); ?>
 
-		<?php if ( $emerge_has_connections ) : ?>
-			<h2><?php esc_html_e( 'Senders', 'emerge-mail' ); ?></h2>
+		<?php if ( $emerge_has_connections && ! $platform_linked ) : ?>
+			<input type="hidden" name="emerge_mail_connections_form" value="1" />
+			<h2><?php esc_html_e( 'Your direct connections', 'emerge-mail' ); ?></h2>
 			<p class="description">
 				<?php esc_html_e( 'Tick Enabled to include a connection when sending. Unchecked connections are kept but skipped — a quick way to take one out of rotation without disconnecting it. With failover, enabled connections are tried in order; with Throttle on, sends rotate across all enabled connections.', 'emerge-mail' ); ?>
 			</p>
@@ -465,8 +264,7 @@ $emerge_provider_sender_help = array(
 										// stored key and lifts the row back to active if it
 										// passes — useful when the failure was external (e.g.
 										// a provider IP allowlist) and the key itself is
-										// unchanged. If the key is genuinely bad, paste a
-										// fresh one via the Connect form below.
+										// unchanged.
 										$emerge_reconnect_href  = '';
 										$emerge_reconnect_popup = '';
 									}
@@ -522,6 +320,7 @@ $emerge_provider_sender_help = array(
 			</p>
 		<?php endif; ?>
 
+		<?php if ( $platform_linked || $emerge_has_connections ) : ?>
 		<h2><?php esc_html_e( 'Sender settings', 'emerge-mail' ); ?></h2>
 		<table class="form-table" role="presentation">
 			<tbody>
@@ -554,7 +353,9 @@ $emerge_provider_sender_help = array(
 						</fieldset>
 					</td>
 				</tr>
-				<?php if ( $emerge_enabled_count >= 2 ) : ?>
+				<?php if ( $platform_linked ) : ?>
+					<?php /* Rotation across senders is set in Emerge (Senders → Sender settings); the saved local preference is left untouched for when Emerge is disconnected. */ ?>
+				<?php elseif ( $emerge_enabled_count >= 2 ) : ?>
 				<tr>
 					<th scope="row"><?php esc_html_e( 'Throttle', 'emerge-mail' ); ?></th>
 					<td>
@@ -609,5 +410,6 @@ $emerge_provider_sender_help = array(
 			</tbody>
 		</table>
 		<?php submit_button( __( 'Save settings', 'emerge-mail' ), 'primary', 'emerge_mail_save_settings' ); ?>
+		<?php endif; ?>
 	</form>
 </div>

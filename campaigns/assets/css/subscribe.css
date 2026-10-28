@@ -1,0 +1,148 @@
+/**
+ * Emerge Subscribe — frontend form styles.
+ *
+ * Minimal, opinionated baseline that looks acceptable in any theme.
+ * All selectors are BEM-scoped under `.emerge-subscribe` so themes can
+ * override individual elements without specificity wars.
+ */
+
+.emerge-subscribe {
+	margin: 1.5em 0;
+	max-width: 560px;
+}
+
+.emerge-subscribe__heading {
+	margin: 0 0 0.35em;
+	font-size: 1.25em;
+	line-height: 1.3;
+}
+
+.emerge-subscribe__description {
+	margin: 0 0 0.85em;
+	font-size: 0.95em;
+	opacity: 0.85;
+}
+
+.emerge-subscribe__form {
+	margin: 0;
+}
+
+.emerge-subscribe__row {
+	display: flex;
+	gap: 0.5em;
+	align-items: stretch;
+	flex-wrap: wrap;
+	margin-bottom: 0.65em;
+}
+
+.emerge-subscribe__row--names {
+	gap: 0.5em;
+}
+
+.emerge-subscribe__field {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 180px;
+	min-width: 0;
+}
+
+.emerge-subscribe__field--email {
+	flex: 1 1 240px;
+}
+
+.emerge-subscribe__label {
+	display: block;
+	margin-bottom: 0.2em;
+	font-size: 0.85em;
+	font-weight: 500;
+}
+
+.emerge-subscribe__label.screen-reader-text {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	border: 0;
+}
+
+.emerge-subscribe__input {
+	width: 100%;
+	padding: 0.55em 0.75em;
+	font-size: 1em;
+	line-height: 1.4;
+	border: 1px solid #c3c4c7;
+	border-radius: 4px;
+	background: #fff;
+	color: inherit;
+	box-sizing: border-box;
+}
+
+.emerge-subscribe__input:focus {
+	outline: 2px solid #2563eb;
+	outline-offset: 1px;
+	border-color: #2563eb;
+}
+
+.emerge-subscribe__button {
+	flex: 0 0 auto;
+	padding: 0.55em 1.2em;
+	font-size: 1em;
+	font-weight: 500;
+	line-height: 1.4;
+	color: #fff;
+	background: #2563eb;
+	border: 1px solid #2563eb;
+	border-radius: 4px;
+	cursor: pointer;
+	transition: background-color 0.15s, border-color 0.15s;
+}
+
+.emerge-subscribe__button:hover,
+.emerge-subscribe__button:focus {
+	background: #1d4ed8;
+	border-color: #1d4ed8;
+}
+
+.emerge-subscribe__consent {
+	margin: 0.75em 0 0;
+	font-size: 0.8em;
+	opacity: 0.75;
+	line-height: 1.5;
+}
+
+.emerge-subscribe__notice {
+	margin: 0 0 0.85em;
+	padding: 0.6em 0.85em;
+	border-radius: 4px;
+	font-size: 0.95em;
+	line-height: 1.4;
+}
+
+.emerge-subscribe__notice--success {
+	background: #ecfdf5;
+	border: 1px solid #a7f3d0;
+	color: #065f46;
+}
+
+.emerge-subscribe__notice--error {
+	background: #fef2f2;
+	border: 1px solid #fecaca;
+	color: #991b1b;
+}
+
+/**
+ * Honeypot: visually offscreen so humans can't see/tab into it,
+ * but still in the DOM so bots that index form fields will see it.
+ * Bots filling it in trip the silent-success path on the server.
+ */
+.emerge-subscribe__honeypot {
+	position: absolute;
+	left: -10000px;
+	top: auto;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+}

@@ -33,7 +33,20 @@ class Bounce_Classifier {
 			'emerge_no_provider'   => Send_Event_Types::ERR_PROVIDER_UNAVAILABLE,
 			'emerge_no_connections' => Send_Event_Types::ERR_NO_CONNECTIONS,
 			'emerge_validate_failed' => Send_Event_Types::ERR_AUTH_REVOKED,
+			// Emerge (Platform) API error codes.
+			'emerge_platform_quota_exceeded'  => Send_Event_Types::ERR_QUOTA_EXCEEDED,
+			'emerge_platform_rate_limited'    => Send_Event_Types::ERR_QUOTA_EXCEEDED,
+			'emerge_platform_sending_paused'  => Send_Event_Types::ERR_PROVIDER_UNAVAILABLE,
+			'emerge_platform_unreachable'     => Send_Event_Types::ERR_PROVIDER_UNAVAILABLE,
+			'emerge_platform_no_sender'       => Send_Event_Types::ERR_NO_CONNECTIONS,
+			'emerge_platform_unlinked'        => Send_Event_Types::ERR_AUTH_REVOKED,
+			// Emerge already holds a hard bounce or complaint for the address.
+			'emerge_platform_suppressed'      => Send_Event_Types::BOUNCE_HARD_INVALID_RECIPIENT,
 		);
+		if ( ! isset( $by_code[ $code ] ) && str_starts_with( (string) $code, 'emerge_platform_invalid' ) ) {
+			$type = Send_Event_Types::ERR_CLIENT_ERROR;
+			return array( $type, Send_Event_Types::severity_for( $type ) );
+		}
 		if ( isset( $by_code[ $code ] ) ) {
 			$type = $by_code[ $code ];
 			return array( $type, Send_Event_Types::severity_for( $type ) );

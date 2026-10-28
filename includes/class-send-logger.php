@@ -27,7 +27,7 @@ class Send_Logger {
 	) {}
 
 	public function register(): void {
-		add_action( 'emerge_mail_after_send_attempt', array( $this, 'on_attempt' ), 10, 4 );
+		add_action( 'emerge_mail_after_send_attempt', array( $this, 'on_attempt' ), 10, 5 );
 	}
 
 	/**
@@ -36,9 +36,15 @@ class Send_Logger {
 	 * @param true|\WP_Error $result        Outcome.
 	 * @param string         $message_id    Provider message id on success ('' otherwise).
 	 */
-	public function on_attempt( string $connection_id, Message $message, $result, string $message_id = '' ): void {
+	public function on_attempt( string $connection_id, Message $message, $result, string $message_id = '', string $sent_from = '' ): void {
 		$is_success = ( true === $result );
 		if ( ! $is_success && ! is_wp_error( $result ) ) {
+			return;
+		}
+
+		// Email Emerge delivered is listed in Emerge (Messages) — the log here
+		// keeps what only this site knows: errors, fallbacks, suppressions.
+		if ( $is_success && Platform::CONNECTION_ID === $connection_id ) {
 			return;
 		}
 
@@ -57,7 +63,13 @@ class Send_Logger {
 		$provider = '';
 		$mailbox  = '';
 		$from     = '';
-		if ( '' !== $connection_id ) {
+		if ( Platform::CONNECTION_ID === $connection_id ) {
+			// Emerge isn't a stored connection; the platform reports which of
+			// the account's senders it used.
+			$provider = Platform::CONNECTION_ID;
+			$mailbox  = $sent_from;
+			$from     = $sent_from;
+		} elseif ( '' !== $connection_id ) {
 			$conn = $this->connections->get( $connection_id );
 			if ( is_array( $conn ) ) {
 				$provider = (string) ( $conn['provider'] ?? '' );

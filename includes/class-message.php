@@ -85,7 +85,9 @@ class Message {
 			$to,
 			(string) ( $atts['subject'] ?? '' ),
 			$is_html ? $body : '',
-			$is_html ? '' : wp_strip_all_tags( $body ),
+			// A plain-text body is sent as-is: stripping tags would also delete
+			// WordPress's `<https://…>`-wrapped links (password-reset emails).
+			$is_html ? '' : $body,
 			$cc,
 			$bcc,
 			$reply_to,

@@ -1,0 +1,74 @@
+/* Emerge Campaigns admin */
+
+/* Per-issue Activity tabs (Failed / Opens / Clicks / Unsubscribes). */
+.emerge-activity-tabs { margin-bottom: 0; }
+.emerge-activity-pane { margin-top: 16px; }
+.emerge-activity-pane[hidden] { display: none; }
+
+/* Automation edit screen: trigger-dependent panes (Audience/Categories/
+   Taxonomies + Send now for "new post published" vs. the read-only "Self"
+   row for "new user registered"). */
+.emerge-automation-pane[hidden] { display: none; }
+
+.emerge-rules-table { max-width: 800px; }
+.emerge-rules-table th, .emerge-rules-table td { vertical-align: middle; }
+.emerge-rules-table .emerge-remove-rule {
+	font-size: 18px;
+	line-height: 1;
+	color: #646970;
+}
+.emerge-rules-table .emerge-remove-rule:hover { color: #b32d2e; }
+
+/* Automation: per-taxonomy type-to-search term picker (Taxonomies section). */
+.emerge-term-suggest {
+	position: relative;
+	max-width: 400px;
+	margin-bottom: 16px;
+}
+.emerge-term-suggest-label { margin: 0 0 4px; font-weight: 600; }
+.emerge-term-suggest-chips {
+	margin: 6px 0 0;
+	padding: 0;
+	list-style: none;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+.emerge-term-suggest-chips li {
+	background: #f0f0f1;
+	border: 1px solid #dcdcde;
+	border-radius: 3px;
+	padding: 2px 6px;
+	font-size: 12px;
+}
+.emerge-term-suggest-chips .ntdelbutton {
+	background: none;
+	border: none;
+	cursor: pointer;
+	color: #b32d2e;
+	padding: 0;
+	margin-left: 2px;
+	font-size: 13px;
+	line-height: 1;
+}
+.emerge-term-suggest-results {
+	position: absolute;
+	z-index: 10;
+	top: 100%;
+	left: 0;
+	right: 0;
+	margin: 2px 0 0;
+	padding: 0;
+	max-height: 200px;
+	overflow-y: auto;
+	list-style: none;
+	background: #fff;
+	border: 1px solid #c3c4c7;
+	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+}
+.emerge-term-suggest-results li {
+	margin: 0;
+	padding: 6px 10px;
+	cursor: pointer;
+}
+.emerge-term-suggest-results li:hover { background: #f6f7f7; }

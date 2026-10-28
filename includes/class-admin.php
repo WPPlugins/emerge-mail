@@ -13,11 +13,11 @@ class Admin {
 	public const RECENT_ERROR       = 24 * HOUR_IN_SECONDS;
 
 	/**
-	 * Per-user flag set when the Emerge Campaigns cross-promo banner is
-	 * dismissed. Dismissal is permanent (per user) — a soft companion-plugin
-	 * tip shouldn't nag on a schedule.
+	 * Per-user flag set when the "Connect Emerge" Dashboard nudge is
+	 * dismissed. Dismissal is permanent (per user) — a soft tip shouldn't nag
+	 * on a schedule.
 	 */
-	private const PROMO_DISMISSED_META = 'emerge_mail_campaigns_promo_dismissed';
+	private const NUDGE_DISMISSED_META = 'emerge_mail_connect_nudge_dismissed';
 
 	public function __construct(
 		private readonly Settings $settings,
@@ -25,15 +25,21 @@ class Admin {
 		private readonly OAuth_Client $oauth,
 		private readonly Orchestrator $orchestrator,
 		private readonly Log_Store $log_store,
+		private readonly Platform $platform,
 	) {}
 
 	public function register(): void {
-		add_action( 'admin_menu', array( $this, 'add_menu' ) );
+		// Priorities place the campaigns module's screens (Contacts…
+		// Newsletters, admin_menu 10–15) between Senders and Activity Log.
+		add_action( 'admin_menu', array( $this, 'add_menu' ), 9 );
+		add_action( 'admin_menu', array( $this, 'add_menu_tail' ), 18 );
 		add_action( 'admin_init', array( $this, 'handle_actions' ) );
 		add_action( 'admin_notices', array( $this, 'notices' ) );
 		add_action( 'admin_notices', array( $this, 'failure_notice' ) );
-		add_action( 'admin_notices', array( $this, 'campaigns_promo_notice' ) );
-		add_action( 'wp_ajax_emerge_mail_dismiss_campaigns_promo', array( $this, 'ajax_dismiss_campaigns_promo' ) );
+		add_action( 'admin_notices', array( $this, 'connect_nudge_notice' ) );
+		add_action( 'admin_notices', array( $this, 'campaigns_switch_notice' ) );
+		add_action( 'admin_post_emerge_mail_campaigns_toggle', array( $this, 'handle_campaigns_toggle' ) );
+		add_action( 'wp_ajax_emerge_mail_dismiss_connect_nudge', array( $this, 'ajax_dismiss_connect_nudge' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
 		add_filter(
 			'plugin_action_links_' . plugin_basename( EMERGE_MAIL_FILE ),
@@ -115,14 +121,10 @@ class Admin {
 			self::PAGE_SLUG,
 			array( $this, 'render_page' )
 		);
-		add_submenu_page(
-			self::PAGE_SLUG,
-			__( 'Email Settings', 'emerge-mail' ),
-			__( 'Email Settings', 'emerge-mail' ),
-			'manage_options',
-			self::PAGE_SLUG_CONTROLS,
-			array( $this, 'render_email_controls' )
-		);
+	}
+
+	/** Activity Log and Settings close the menu, after any module screens. */
+	public function add_menu_tail(): void {
 		add_submenu_page(
 			self::PAGE_SLUG,
 			__( 'Activity Log', 'emerge-mail' ),
@@ -130,6 +132,14 @@ class Admin {
 			'manage_options',
 			self::PAGE_SLUG_LOG,
 			array( $this, 'render_log' )
+		);
+		add_submenu_page(
+			self::PAGE_SLUG,
+			__( 'Settings', 'emerge-mail' ),
+			__( 'Settings', 'emerge-mail' ),
+			'manage_options',
+			self::PAGE_SLUG_CONTROLS,
+			array( $this, 'render_email_controls' )
 		);
 	}
 
@@ -146,10 +156,15 @@ class Admin {
 		if ( isset( $_POST['emerge_mail_save_settings'] ) ) {
 			check_admin_referer( 'emerge_mail_settings' );
 
-			$enabled_ids = isset( $_POST['emerge_enabled'] ) && is_array( $_POST['emerge_enabled'] )
-				? array_map( 'sanitize_text_field', wp_unslash( $_POST['emerge_enabled'] ) )
-				: array();
-			$this->connections->set_enabled( $enabled_ids );
+			// The connections table (and so its Enabled boxes) is only on the
+			// form when Emerge isn't connected — don't read its absence as
+			// "disable everything".
+			if ( ! empty( $_POST['emerge_mail_connections_form'] ) ) {
+				$enabled_ids = isset( $_POST['emerge_enabled'] ) && is_array( $_POST['emerge_enabled'] )
+					? array_map( 'sanitize_text_field', wp_unslash( $_POST['emerge_enabled'] ) )
+					: array();
+				$this->connections->set_enabled( $enabled_ids );
+			}
 
 			if ( isset( $_POST['emerge_from_email'] ) && is_array( $_POST['emerge_from_email'] ) ) {
 				$from_raw    = map_deep( wp_unslash( $_POST['emerge_from_email'] ), 'sanitize_text_field' );
@@ -173,19 +188,43 @@ class Admin {
 				? sanitize_text_field( wp_unslash( $_POST['emerge_from_name'] ) )
 				: '';
 
-			$this->settings->update(
-				array(
-					'throttle_bulk'  => ! empty( $_POST['emerge_throttle_bulk'] ),
-					'throttle_mode'  => isset( $_POST['emerge_throttle_mode'] )
-						? sanitize_key( wp_unslash( $_POST['emerge_throttle_mode'] ) )
-						: Settings::THROTTLE_MODE_ALWAYS,
-					'ignore_from'    => ! empty( $_POST['emerge_ignore_from'] ),
-					'reply_to_admin' => ! empty( $_POST['emerge_reply_to_admin'] ),
-					'from_name'      => $from_name,
-				)
+			$settings = array(
+				'ignore_from'    => ! empty( $_POST['emerge_ignore_from'] ),
+				'reply_to_admin' => ! empty( $_POST['emerge_reply_to_admin'] ),
+				'from_name'      => $from_name,
 			);
+			// With Emerge connected, rotation is set in Emerge and the Throttle
+			// field isn't shown — keep the saved preference as it is.
+			if ( ! $this->platform->is_linked() ) {
+				$settings['throttle_bulk'] = ! empty( $_POST['emerge_throttle_bulk'] );
+				$settings['throttle_mode'] = isset( $_POST['emerge_throttle_mode'] )
+					? sanitize_key( wp_unslash( $_POST['emerge_throttle_mode'] ) )
+					: Settings::THROTTLE_MODE_ALWAYS;
+			}
+			$this->settings->update( $settings );
 
 			wp_safe_redirect( add_query_arg( 'updated', '1', menu_page_url( self::PAGE_SLUG, false ) ) );
+			exit;
+		}
+
+		if ( isset( $_GET['emerge_mail_platform_disconnect'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Verified just below.
+			check_admin_referer( 'emerge_mail_platform_disconnect' );
+			$this->platform->disconnect();
+			set_transient(
+				'emerge_mail_admin_success',
+				empty( $this->connections->all() )
+					? __( 'Disconnected from Emerge. Your site’s email now uses WordPress’s default mail delivery.', 'emerge-mail' )
+					: __( 'Disconnected from Emerge. Your site’s email now uses the connections below.', 'emerge-mail' ),
+				30
+			);
+			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
+			exit;
+		}
+
+		if ( isset( $_GET['emerge_mail_platform_refresh'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Verified just below.
+			check_admin_referer( 'emerge_mail_platform_refresh' );
+			$this->platform->account( true );
+			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
 			exit;
 		}
 
@@ -205,23 +244,23 @@ class Admin {
 			// handle_recheck() always exits via redirect.
 		}
 
-		if ( isset( $_POST['emerge_mail_connect_api_key'] ) ) {
-			check_admin_referer( 'emerge_mail_connect_api_key' );
-			$this->handle_connect_api_key();
-			// handle_connect_api_key() always exits via redirect.
-		}
-
 		if ( isset( $_POST['emerge_mail_save_email_controls'] ) ) {
 			check_admin_referer( 'emerge_mail_email_controls' );
 			$raw = isset( $_POST['emerge_suppress'] ) && is_array( $_POST['emerge_suppress'] )
 				? array_map( 'strval', wp_unslash( $_POST['emerge_suppress'] ) ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validated against allowlist in Settings::update().
 				: array();
-			$this->settings->update(
-				array(
-					'suppressions'     => (array) $raw,
-					'suppress_bounced' => ! empty( $_POST['emerge_mail_suppress_bounced'] ),
-				)
-			);
+			$update = array( 'suppressions' => (array) $raw );
+			// The undeliverable-addresses box is only on the form while the
+			// site isn't connected to Emerge — keep its value otherwise.
+			if ( ! empty( $_POST['emerge_mail_suppress_bounced_field'] ) ) {
+				$update['suppress_bounced'] = ! empty( $_POST['emerge_mail_suppress_bounced'] );
+			}
+			$this->settings->update( $update );
+			// The contacts' bounce options (newsletters module) share the
+			// "Bounces & complaints" section and this form.
+			if ( Campaigns_Module::is_loaded() && class_exists( '\\Emerge\\Campaigns\\Admin\\Settings_Screen' ) ) {
+				\Emerge\Campaigns\Admin\Settings_Screen::save_bounce_fields();
+			}
 			set_transient( 'emerge_mail_admin_success', __( 'Email settings updated.', 'emerge-mail' ), 30 );
 			wp_safe_redirect( add_query_arg( 'updated', '1', admin_url( 'admin.php?page=' . self::PAGE_SLUG_CONTROLS ) ) );
 			exit;
@@ -293,10 +332,17 @@ class Admin {
 			$id = sanitize_text_field( wp_unslash( $_GET['emerge_mail_test_send'] ) );
 			check_admin_referer( 'emerge_mail_test_send_' . $id );
 
-			$to     = sanitize_email( (string) get_option( 'admin_email' ) );
-			$result = '' !== $to
-				? $this->orchestrator->send_test( $id, $to )
-				: new \WP_Error( 'emerge_no_admin_email', __( 'Set an Administration Email Address in WordPress settings first.', 'emerge-mail' ) );
+			$to = sanitize_email( (string) get_option( 'admin_email' ) );
+			if ( '' === $to ) {
+				$result = new \WP_Error( 'emerge_no_admin_email', __( 'Set an Administration Email Address in WordPress settings first.', 'emerge-mail' ) );
+			} elseif ( Platform::CONNECTION_ID === $id ) {
+				$result = $this->platform->send( Orchestrator::test_message( $to, __( 'your Emerge senders', 'emerge-mail' ) ) );
+			} elseif ( str_starts_with( $id, Platform::CONNECTION_ID . ':' ) ) {
+				// One Emerge sender (the Senders table's row button).
+				$result = $this->platform->test_sender( substr( $id, strlen( Platform::CONNECTION_ID ) + 1 ), $to );
+			} else {
+				$result = $this->orchestrator->send_test( $id, $to );
+			}
 
 			if ( is_wp_error( $result ) ) {
 				set_transient(
@@ -408,171 +454,6 @@ class Admin {
 		exit;
 	}
 
-	private function handle_connect_api_key(): void {
-		// Nonce verified by the caller (check_admin_referer in handle_actions()).
-		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Verified in caller.
-		$provider = isset( $_POST['provider'] ) ? sanitize_key( wp_unslash( (string) $_POST['provider'] ) ) : '';
-		if ( ! \Emerge_Mail\Providers\Provider_Factory::is_api_key_provider( $provider ) ) {
-			set_transient( 'emerge_mail_admin_error', __( 'Unknown provider.', 'emerge-mail' ), 30 );
-			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
-			exit;
-		}
-
-		// Honor the `emerge_mail_available_providers` filter. A provider
-		// hidden from the connect UI must also be rejected here, otherwise
-		// a hand-crafted POST could bypass the policy.
-		if ( ! \Emerge_Mail\Providers\Provider_Factory::is_available( $provider ) ) {
-			set_transient( 'emerge_mail_admin_error', __( 'That provider is not available on this site.', 'emerge-mail' ), 30 );
-			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
-			exit;
-		}
-
-		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce verified in caller.
-		$label = isset( $_POST['label'] ) ? sanitize_text_field( wp_unslash( (string) $_POST['label'] ) ) : '';
-
-		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce verified in caller.
-		$from_email = isset( $_POST['from_email'] ) ? sanitize_email( wp_unslash( (string) $_POST['from_email'] ) ) : '';
-		if ( '' === $from_email ) {
-			set_transient( 'emerge_mail_admin_error', __( 'Please enter a valid From email address.', 'emerge-mail' ), 30 );
-			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
-			exit;
-		}
-
-		$credentials = $this->collect_credentials_from_post( $provider );
-		if ( is_wp_error( $credentials ) ) {
-			set_transient( 'emerge_mail_admin_error', $credentials->get_error_message(), 30 );
-			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
-			exit;
-		}
-
-		// Validate by calling the provider against a probe connection
-		// before we persist anything. Bad credentials never make it into
-		// the encrypted store.
-		$factory = new \Emerge_Mail\Providers\Provider_Factory( $this->settings, $this->oauth );
-		$probe   = $factory->make( $provider );
-		if ( null === $probe ) {
-			set_transient( 'emerge_mail_admin_error', __( 'Provider not available.', 'emerge-mail' ), 30 );
-			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
-			exit;
-		}
-
-		$probe_connection = array(
-			'id'          => 'probe',
-			'provider'    => $provider,
-			'email'       => $from_email,
-			'credentials' => $credentials,
-		);
-		$result = $probe->validate( $probe_connection );
-		if ( is_wp_error( $result ) ) {
-			set_transient(
-				'emerge_mail_admin_error',
-				sprintf(
-					/* translators: %s: provider-specific validation error */
-					__( 'Could not verify connection: %s', 'emerge-mail' ),
-					$result->get_error_message()
-				),
-				30
-			);
-			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
-			exit;
-		}
-
-		$this->connections->upsert_api_key_connection(
-			array(
-				'provider'    => $provider,
-				'email'       => $from_email,
-				'credentials' => $credentials,
-				'from_email'  => $from_email,
-				'label'       => $label,
-			)
-		);
-
-		set_transient(
-			'emerge_mail_admin_success',
-			sprintf(
-				/* translators: %s: provider display name (e.g. SendGrid) */
-				__( '%s connection added.', 'emerge-mail' ),
-				\Emerge_Mail\Providers\Provider_Factory::display_name( $provider )
-			),
-			30
-		);
-		wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
-		exit;
-	}
-
-	/**
-	 * Read and sanitize per-provider credential fields off $_POST. Returns
-	 * an array shaped exactly as the provider classes expect to read it
-	 * back via `credentials()`, or a WP_Error describing the first missing
-	 * field. Nonce already verified by the caller.
-	 *
-	 * @return array<string, string>|\WP_Error
-	 */
-	private function collect_credentials_from_post( string $provider ) {
-		// All field reads use wp_unslash + sanitize_text_field; the
-		// provider-specific shape constraints (e.g. host is a domain,
-		// port is an int 1-65535) are enforced inline below.
-		$post = wp_unslash( $_POST ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce verified in caller.
-
-		switch ( $provider ) {
-			case 'sendgrid':
-			case 'brevo':
-				$key = isset( $post['api_key'] ) ? sanitize_text_field( (string) $post['api_key'] ) : '';
-				if ( '' === $key ) {
-					return new \WP_Error( 'emerge_missing_field', __( 'API key is required.', 'emerge-mail' ) );
-				}
-				return array( 'api_key' => $key );
-
-			case 'mailgun':
-				$key    = isset( $post['api_key'] ) ? sanitize_text_field( (string) $post['api_key'] ) : '';
-				$domain = isset( $post['domain'] ) ? sanitize_text_field( (string) $post['domain'] ) : '';
-				$region = isset( $post['region'] ) ? sanitize_key( (string) $post['region'] ) : 'us';
-				if ( '' === $key || '' === $domain ) {
-					return new \WP_Error( 'emerge_missing_field', __( 'Mailgun API key and domain are required.', 'emerge-mail' ) );
-				}
-				return array(
-					'api_key' => $key,
-					'domain'  => $domain,
-					'region'  => in_array( $region, array( 'us', 'eu' ), true ) ? $region : 'us',
-				);
-
-			case 'ses':
-				$ak     = isset( $post['access_key_id'] ) ? sanitize_text_field( (string) $post['access_key_id'] ) : '';
-				$sk     = isset( $post['secret_access_key'] ) ? sanitize_text_field( (string) $post['secret_access_key'] ) : '';
-				$region = isset( $post['region'] ) ? sanitize_text_field( (string) $post['region'] ) : '';
-				if ( '' === $ak || '' === $sk || '' === $region ) {
-					return new \WP_Error( 'emerge_missing_field', __( 'Access key, secret, and region are all required.', 'emerge-mail' ) );
-				}
-				return array(
-					'access_key_id'     => $ak,
-					'secret_access_key' => $sk,
-					'region'            => $region,
-				);
-
-			case 'smtp':
-				$host       = isset( $post['host'] ) ? sanitize_text_field( (string) $post['host'] ) : '';
-				$port       = isset( $post['port'] ) ? (int) $post['port'] : 0;
-				$encryption = isset( $post['encryption'] ) ? sanitize_key( (string) $post['encryption'] ) : 'tls';
-				$username   = isset( $post['username'] ) ? sanitize_text_field( (string) $post['username'] ) : '';
-				// Password is the only field we deliberately don't run through
-				// sanitize_text_field — it strips newlines and tags, which can
-				// silently corrupt a perfectly valid SMTP password. Just unslash.
-				$password   = isset( $post['password'] ) ? (string) $post['password'] : '';
-				if ( '' === $host || $port < 1 || $port > 65535 ) {
-					return new \WP_Error( 'emerge_missing_field', __( 'SMTP host and a valid port (1–65535) are required.', 'emerge-mail' ) );
-				}
-				return array(
-					'host'       => $host,
-					'port'       => (string) $port,
-					'encryption' => in_array( $encryption, array( 'tls', 'ssl', 'none' ), true ) ? $encryption : 'tls',
-					'username'   => $username,
-					'password'   => $password,
-				);
-		}
-
-		return new \WP_Error( 'emerge_missing_field', __( 'Unsupported provider.', 'emerge-mail' ) );
-	}
-
 	/**
 	 * Persistent top-of-screen warning when a connection has failed recently.
 	 * Suppressed on the Emerge Mail settings page itself (the table there
@@ -630,42 +511,51 @@ class Admin {
 	}
 
 	/**
-	 * Soft, dismissible cross-promo for the companion plugin Emerge Campaigns.
-	 * Shown on the Dashboard and Emerge Mail's own pages, only to operators who
-	 * don't already have Campaigns (installed or active), and only until the user
-	 * dismisses it once. It describes what Campaigns is for — not a dependency.
+	 * Nudge to connect Emerge, on the Dashboard only (Emerge Mail's own
+	 * screens lead with the Emerge card already), until the site is
+	 * connected: dismissible on a fresh site, a standing warning on one
+	 * still sending through direct connections.
 	 */
-	public function campaigns_promo_notice(): void {
-		if ( ! current_user_can( 'manage_options' ) ) {
+	public function connect_nudge_notice(): void {
+		if ( ! current_user_can( 'manage_options' ) || $this->platform->is_linked() ) {
 			return;
 		}
 		$screen = get_current_screen();
-		if ( ! $screen || ! ( 'dashboard' === $screen->id || $this->is_emerge_screen( $screen->id ) ) ) {
+		if ( ! $screen || 'dashboard' !== $screen->id ) {
 			return;
 		}
-		if ( get_user_meta( get_current_user_id(), self::PROMO_DISMISSED_META, true ) ) {
+		// Sites still on direct connections get a warning that stays until
+		// they connect: 2.1 removes those connections.
+		if ( ! empty( $this->connections->all() ) ) {
+			printf(
+				'<div class="notice notice-warning"><p><strong>%s</strong><br />%s</p><p><a href="%s" class="button button-primary">%s</a></p></div>',
+				esc_html__( 'Emerge Mail: direct email connections end in version 2.1', 'emerge-mail' ),
+				esc_html__( 'Your site’s email sends through connections set up in Emerge Mail, which the next version removes — after that it would fall back to WordPress’s default mail. Connect a free Emerge account (up to 300 emails a day) and add the same accounts as senders there.', 'emerge-mail' ),
+				esc_url( menu_page_url( self::PAGE_SLUG, false ) ),
+				esc_html__( 'Connect Emerge', 'emerge-mail' )
+			);
 			return;
 		}
-		if ( $this->campaigns_present() ) {
+		if ( get_user_meta( get_current_user_id(), self::NUDGE_DISMISSED_META, true ) ) {
 			return;
 		}
 
-		$nonce = wp_create_nonce( 'emerge_mail_dismiss_promo' );
+		$nonce = wp_create_nonce( 'emerge_mail_dismiss_nudge' );
 		?>
-		<div class="notice notice-info is-dismissible" data-emerge-promo="1">
+		<div class="notice notice-info is-dismissible" data-emerge-nudge="1">
 			<p>
-				<strong><?php esc_html_e( 'Send newsletters from WordPress with Emerge Campaigns', 'emerge-mail' ); ?></strong><br />
-				<?php esc_html_e( 'When you also want to reach your audience — newsletters, announcements, and automated sequences — the companion plugin Emerge Campaigns builds contact lists, authors emails in the block editor, and sends them through your own mailbox.', 'emerge-mail' ); ?>
+				<strong><?php esc_html_e( 'Emerge Mail: connect a free Emerge account', 'emerge-mail' ); ?></strong><br />
+				<?php esc_html_e( 'Send your site’s email through Emerge — up to 300 emails a day free, with bounces, unsubscribes and newsletters handled for you. If Emerge can’t send an email, your site’s current mail delivery takes over.', 'emerge-mail' ); ?>
 			</p>
 			<p>
-				<a href="https://wordpress.org/plugins/emerge-campaigns/" target="_blank" rel="noopener noreferrer" class="button button-secondary">
-					<?php esc_html_e( 'Learn about Emerge Campaigns', 'emerge-mail' ); ?>
+				<a href="<?php echo esc_url( menu_page_url( self::PAGE_SLUG, false ) ); ?>" class="button button-primary">
+					<?php esc_html_e( 'Connect Emerge', 'emerge-mail' ); ?>
 				</a>
 			</p>
 		</div>
 		<script>
 		( function () {
-			var notice = document.querySelector( '.notice[data-emerge-promo]' );
+			var notice = document.querySelector( '.notice[data-emerge-nudge]' );
 			if ( ! notice ) { return; }
 			// Persist the dismissal when the core X (added by common.js to
 			// is-dismissible notices) is clicked. `ajaxurl` is a wp-admin global
@@ -673,7 +563,7 @@ class Admin {
 			notice.addEventListener( 'click', function ( e ) {
 				if ( ! e.target || ! e.target.classList.contains( 'notice-dismiss' ) ) { return; }
 				var body = new window.URLSearchParams();
-				body.set( 'action', 'emerge_mail_dismiss_campaigns_promo' );
+				body.set( 'action', 'emerge_mail_dismiss_connect_nudge' );
 				body.set( '_wpnonce', '<?php echo esc_js( $nonce ); ?>' );
 				window.fetch( window.ajaxurl, { method: 'POST', credentials: 'same-origin', body: body } );
 			} );
@@ -683,34 +573,97 @@ class Admin {
 	}
 
 	/**
-	 * AJAX: record that the current user dismissed the Campaigns promo banner.
+	 * AJAX: record that the current user dismissed the connect nudge.
 	 */
-	public function ajax_dismiss_campaigns_promo(): void {
-		check_ajax_referer( 'emerge_mail_dismiss_promo' );
+	public function ajax_dismiss_connect_nudge(): void {
+		check_ajax_referer( 'emerge_mail_dismiss_nudge' );
 		if ( current_user_can( 'manage_options' ) ) {
-			update_user_meta( get_current_user_id(), self::PROMO_DISMISSED_META, 1 );
+			update_user_meta( get_current_user_id(), self::NUDGE_DISMISSED_META, 1 );
 		}
 		wp_send_json_success();
 	}
 
 	/**
-	 * Whether Emerge Campaigns is present on this site — active (its version
-	 * constant is defined) or merely installed (its plugin folder exists). Used
-	 * to hide the cross-promo from anyone who already has it.
+	 * While the separate Emerge Campaigns plugin is installed and the
+	 * campaigns module isn't on, offer the switch — on the Dashboard, the
+	 * Plugins screen, and both plugins' own screens.
 	 */
-	private function campaigns_present(): bool {
-		if ( defined( 'EMERGE_CAMPAIGNS_VERSION' ) ) {
-			return true;
+	public function campaigns_switch_notice(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
 		}
-		if ( ! function_exists( 'get_plugins' ) ) {
-			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		// Not switched yet — or switched, and the old plugin was turned back
+		// on (the module then stays off: only one of them may run).
+		$reactivated = Campaigns_Module::is_enabled() && Campaigns_Module::legacy_active();
+		$linked      = $this->platform->is_linked();
+		if ( ! $reactivated && ( Campaigns_Module::is_enabled() || ! Campaigns_Module::legacy_installed() ) ) {
+			return;
 		}
-		foreach ( array_keys( get_plugins() ) as $plugin_file ) {
-			if ( str_starts_with( (string) $plugin_file, 'emerge-campaigns/' ) ) {
-				return true;
-			}
+		$screen = get_current_screen();
+		if ( ! $screen || ! (
+			in_array( $screen->id, array( 'dashboard', 'plugins' ), true )
+			|| $this->is_emerge_screen( $screen->id )
+			|| str_contains( $screen->id, 'emerge-campaigns' )
+		) ) {
+			return;
 		}
-		return false;
+		?>
+		<div class="notice notice-info">
+			<p>
+				<strong><?php esc_html_e( 'Emerge Campaigns is now part of Emerge Mail', 'emerge-mail' ); ?></strong><br />
+				<?php
+				echo $reactivated
+					? esc_html__( 'The Emerge Campaigns plugin is active again, so Emerge Mail’s Campaigns are paused — only one of them can run. Deactivate it to carry on with your contacts and campaigns in Emerge Mail.', 'emerge-mail' )
+					: ( $linked
+						? esc_html__( 'Switch to move your contacts, segments, templates, campaigns and automations into Emerge Mail. Emerge Campaigns is deactivated as part of the switch; your subscribe forms, blocks and the links in emails you’ve already sent keep working. Afterwards you can delete the Emerge Campaigns plugin.', 'emerge-mail' )
+						: esc_html__( 'Campaigns now send through Emerge. Connect a free Emerge account, then switch: your contacts, segments, templates, campaigns and automations move into Emerge Mail, and your subscribe forms, blocks and the links in emails you’ve already sent keep working.', 'emerge-mail' ) );
+				?>
+			</p>
+			<?php if ( ! $reactivated && ! $linked ) : ?>
+				<p><a class="button button-primary" href="<?php echo esc_url( menu_page_url( self::PAGE_SLUG, false ) ); ?>"><?php esc_html_e( 'Connect Emerge', 'emerge-mail' ); ?></a></p>
+			<?php else : ?>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+				<?php wp_nonce_field( 'emerge_mail_campaigns_toggle' ); ?>
+				<input type="hidden" name="action" value="emerge_mail_campaigns_toggle" />
+				<input type="hidden" name="mode" value="enable" />
+				<p><button type="submit" class="button button-primary"><?php echo $reactivated ? esc_html__( 'Deactivate Emerge Campaigns', 'emerge-mail' ) : esc_html__( 'Switch to Emerge Mail', 'emerge-mail' ); ?></button></p>
+			</form>
+			<?php endif; ?>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Turns the campaigns module on (taking over from Emerge Campaigns if it's
+	 * there — see Campaigns_Module) or off, from the switch notice or Email
+	 * Settings.
+	 */
+	public function handle_campaigns_toggle(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Sorry, you are not allowed to do that.', 'emerge-mail' ) );
+		}
+		check_admin_referer( 'emerge_mail_campaigns_toggle' );
+		$mode = isset( $_POST['mode'] ) ? sanitize_key( wp_unslash( $_POST['mode'] ) ) : '';
+
+		if ( 'enable' === $mode && ! $this->platform->is_linked() ) {
+			set_transient( 'emerge_mail_admin_error', __( 'Connect Emerge first — newsletters and campaigns send through it.', 'emerge-mail' ), 30 );
+		} elseif ( 'enable' === $mode ) {
+			$had_legacy = Campaigns_Module::legacy_installed() || Campaigns_Module::has_legacy_tables();
+			Campaigns_Module::enable();
+			set_transient(
+				'emerge_mail_admin_success',
+				$had_legacy
+					? __( 'Switched: your Emerge Campaigns contacts, templates and campaigns are now in Emerge Mail — Contacts, Templates, Broadcasts and Newsletters are in the Emerge Mail menu. You can delete the Emerge Campaigns plugin.', 'emerge-mail' )
+					: __( 'Newsletters & campaigns are on — Contacts, Templates, Broadcasts and Newsletters are now in the Emerge Mail menu.', 'emerge-mail' ),
+				30
+			);
+		} elseif ( 'disable' === $mode ) {
+			Campaigns_Module::disable();
+			set_transient( 'emerge_mail_admin_success', __( 'Newsletters & campaigns are off. Your contacts and campaigns are kept for when you turn them back on.', 'emerge-mail' ), 30 );
+		}
+
+		wp_safe_redirect( admin_url( 'admin.php?page=' . self::PAGE_SLUG_CONTROLS ) );
+		exit;
 	}
 
 	public function render_page(): void {
@@ -734,6 +687,11 @@ class Admin {
 		$gmail_popup_url  = $this->oauth->authorize_url( 'gmail', true );
 		$ms_url           = $this->oauth->authorize_url( 'microsoft' );
 		$ms_popup_url     = $this->oauth->authorize_url( 'microsoft', true );
+		$platform_linked  = $this->platform->is_linked();
+		$platform_account = $platform_linked ? $this->platform->account() : null;
+		$platform_app_url = $this->platform->app_url();
+		$platform_connect_url       = $platform_linked ? '' : $this->platform->connect_url();
+		$platform_connect_popup_url = $platform_linked ? '' : $this->platform->connect_url( true );
 
 		include EMERGE_MAIL_PATH . 'admin/views/settings.php';
 	}
@@ -743,38 +701,11 @@ class Admin {
 			return;
 		}
 		$enabled_keys           = $this->settings->get_suppressions();
+		$platform_linked        = $this->platform->is_linked();
 		$emerge_suppress_bounced = $this->settings->is_bounce_suppression_enabled();
-
-		// Bounce handling splits by how each connected provider reports:
-		//  - direct-webhook providers (SendGrid/Mailgun/Brevo/SES) share one
-		//    endpoint URL the operator pastes into the provider dashboard;
-		//  - Gmail (OAuth) can't push, so it uses the Apps Script bridge that
-		//    POSTs to the same URL.
-		$emerge_webhook_providers = array();
-		$emerge_gmail_connected   = false;
-		foreach ( $this->connections->all() as $emerge_conn ) {
-			$emerge_slug = (string) ( $emerge_conn['provider'] ?? '' );
-			if ( '' === $emerge_slug ) {
-				continue;
-			}
-			if ( Webhook_Controller::is_direct_webhook( $emerge_slug ) ) {
-				$emerge_webhook_providers[ $emerge_slug ] = \Emerge_Mail\Providers\Provider_Factory::display_name( $emerge_slug );
-			} elseif ( 'gmail' === $emerge_slug ) {
-				$emerge_gmail_connected = true;
-			}
-		}
-
-		$emerge_has_bounce_provider = ! empty( $emerge_webhook_providers ) || $emerge_gmail_connected;
-		$emerge_webhook_url         = $emerge_has_bounce_provider ? Webhook_Controller::url() : '';
-
-		// Apps Script source with the live endpoint URL injected, ready to copy.
-		$emerge_gmail_script = '';
-		if ( $emerge_gmail_connected ) {
-			$emerge_script_tpl = (string) @file_get_contents( EMERGE_MAIL_PATH . 'admin/assets/gmail-bounce-forwarder.gs.txt' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
-			if ( '' !== $emerge_script_tpl ) {
-				$emerge_gmail_script = str_replace( '__EMERGE_WEBHOOK_URL__', $emerge_webhook_url, $emerge_script_tpl );
-			}
-		}
+		// Bounces only arrive from Emerge or a direct connection made before
+		// 2.0 — with neither, the section has nothing to report or guard.
+		$emerge_show_bounces    = $platform_linked || ! empty( $this->connections->all() );
 
 		include EMERGE_MAIL_PATH . 'admin/views/email-controls.php';
 	}
@@ -784,6 +715,13 @@ class Admin {
 			return;
 		}
 		$list_table = new Log_List_Table( $this->log_store );
+		// Filtered to this site's own email.
+		$messages_url = '';
+		if ( $this->platform->is_linked() ) {
+			$account      = $this->platform->account();
+			$site_url     = is_array( $account ) ? (string) ( $account['site']['url'] ?? '' ) : '';
+			$messages_url = $this->platform->app_url() . '/dashboard/messages' . ( '' !== $site_url ? '?source=' . rawurlencode( $site_url ) : '' );
+		}
 		include EMERGE_MAIL_PATH . 'admin/views/event-log.php';
 	}
 

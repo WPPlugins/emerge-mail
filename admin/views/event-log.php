@@ -1,6 +1,7 @@
 <?php
 /**
  * @var \Emerge_Mail\Log_List_Table $list_table
+ * @var string                        $messages_url Emerge's Messages screen, when connected ('' otherwise).
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -38,12 +39,24 @@ $list_table->prepare_items();
 	<h1>
 		<?php esc_html_e( 'Activity Log', 'emerge-mail' ); ?>
 		<a href="<?php echo esc_url( admin_url( 'admin.php?page=emerge-mail-controls' ) ); ?>" class="page-title-action" style="margin-left: 12px;">
-			<?php esc_html_e( 'Edit Email Settings', 'emerge-mail' ); ?>
+			<?php esc_html_e( 'Edit Settings', 'emerge-mail' ); ?>
 		</a>
 	</h1>
-	<p class="description">
-		<?php esc_html_e( 'Mail sent through your connections, suppressed notifications, provider send errors, and recipient bounces. Entries are pruned daily after 30 days; hard bounces and complaints are kept for a year.', 'emerge-mail' ); ?>
-	</p>
+	<?php if ( '' !== $messages_url ) : ?>
+		<p class="description">
+			<?php
+			printf(
+				/* translators: %s: link to Messages in Emerge */
+				esc_html__( 'Email Emerge sends for your site is listed in Emerge, with its delivery status: %s. This log keeps what happens on your site — email that went out another way when Emerge couldn’t take it, send errors, bounces and complaints, and suppressed notifications. Entries are pruned daily after 30 days; hard bounces and complaints are kept for a year.', 'emerge-mail' ),
+				'<a href="' . esc_url( $messages_url ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Messages in Emerge', 'emerge-mail' ) . '</a>' // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- URL and label escaped inline.
+			);
+			?>
+		</p>
+	<?php else : ?>
+		<p class="description">
+			<?php esc_html_e( 'Mail sent through your connections, suppressed notifications, provider send errors, and recipient bounces. Entries are pruned daily after 30 days; hard bounces and complaints are kept for a year.', 'emerge-mail' ); ?>
+		</p>
+	<?php endif; ?>
 
 	<form method="get">
 		<input type="hidden" name="page" value="emerge-mail-log" />

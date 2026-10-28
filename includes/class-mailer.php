@@ -10,6 +10,7 @@ class Mailer {
 		private readonly Settings $settings,
 		private readonly Orchestrator $orchestrator,
 		private readonly Recipient_Suppressor $suppressor,
+		private readonly Platform $platform,
 	) {}
 
 	public function register(): void {
@@ -32,36 +33,43 @@ class Mailer {
 
 		$message = Message::from_wp_mail( $atts );
 
-		// Opt-in delivery suppression: if a To recipient has a recorded hard
-		// bounce or complaint, block the send outright — no provider attempt and
-		// no fallback to default delivery, since no transport will fix a dead
-		// address — and surface a specific error the caller can act on.
-		$suppressed = $this->suppressor->first_suppressed( $message->to );
-		if ( '' !== $suppressed ) {
-			$error = new \WP_Error(
-				Recipient_Suppressor::ERROR_CODE,
-				$this->suppressor->message( $suppressed ),
-				array(
-					'to'    => $atts['to'] ?? '',
-					'email' => $suppressed,
-				)
-			);
-			/**
-			 * Mirror WordPress's own wp_mail failure signal so logging and
-			 * integrations can read why the send was blocked. (wp_mail() doesn't
-			 * fire this itself when pre_wp_mail short-circuits.)
-			 */
-			do_action( 'wp_mail_failed', $error );
-			return false;
+		// A connected Emerge account goes first: the site's mail sends through
+		// its Emerge senders. When Emerge can't take this one right now (plan
+		// limit reached, sending paused, no sender, unreachable) it falls
+		// through to the site's own connections and then WordPress's default
+		// delivery — transactional mail must still arrive. A failure Emerge
+		// says no transport will fix (a suppressed address) ends here.
+		$platform_error = null;
+		if ( $this->platform->is_linked() ) {
+			$result = $this->platform->send( $message );
+			if ( true === $result ) {
+				return true;
+			}
+			if ( ! Platform::should_retry_elsewhere( $result ) || $this->is_recipient_bounce( $result ) ) {
+				return $this->fail( $result, $atts );
+			}
+			$platform_error = $result;
 		}
 
-		$result  = $this->orchestrator->send( $message );
+		// Opt-in local suppression (Settings → Bounces & complaints) guards
+		// email that goes out without Emerge — not connected, or falling back
+		// from it. Emerge applies its own suppression to what it sends.
+		$blocked = $this->block_suppressed( $message, $atts );
+		if ( null !== $blocked ) {
+			return $blocked;
+		}
+
+		$result = $this->orchestrator->send( $message );
 
 		if ( is_wp_error( $result ) ) {
 			// "No mailbox configured" — graceful fallback for installs
-			// that haven't authorized a connection yet. Skip the error_log
-			// too so the pre-OAuth setup phase doesn't spam the debug log.
+			// that haven't authorized a connection yet (or that rely on
+			// Emerge alone). Skip the error_log too so the pre-OAuth setup
+			// phase doesn't spam the debug log.
 			if ( 'emerge_no_connections' === $result->get_error_code() ) {
+				if ( null !== $platform_error && defined( 'WP_DEBUG' ) && WP_DEBUG ) {
+					error_log( '[emerge-mail] Emerge could not send; using WordPress default delivery: ' . $platform_error->get_error_message() ); // phpcs:ignore
+				}
 				return $return;
 			}
 
@@ -152,6 +160,26 @@ class Mailer {
 		return true;
 	}
 
+	private function is_recipient_bounce( \WP_Error $error ): bool {
+		[ $type ] = ( new Bounce_Classifier() )->classify( $error );
+		return str_starts_with( $type, 'send.bounce.' );
+	}
+
+	/**
+	 * A send that no transport will rescue: report it the way the
+	 * orchestrator path does below and short-circuit wp_mail() with false.
+	 *
+	 * @param array<string, mixed> $atts
+	 */
+	private function fail( \WP_Error $error, array $atts ): bool {
+		[ $type ]  = ( new Bounce_Classifier() )->classify( $error );
+		$is_bounce = str_starts_with( $type, 'send.bounce.' );
+		do_action( 'wp_mail_failed', $error ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core's own hook, fired as wp_mail() fires it.
+		/** This action is documented below in send_via_providers(). */
+		do_action( 'emerge_mail_pre_wp_mail_failure', $atts, $type, $is_bounce, $error );
+		return false;
+	}
+
 	/**
 	 * Drop any `From:` header lines from the wp_mail() headers argument so
 	 * Emerge's per-connection From default (or per-connection override) is
@@ -181,4 +209,36 @@ class Mailer {
 		);
 		return implode( "\r\n", $kept );
 	}
+
+	/**
+	 * Opt-in delivery suppression: if a To recipient has a recorded hard
+	 * bounce or complaint, block the send outright — no provider attempt and
+	 * no fallback to default delivery, since no transport will fix a dead
+	 * address — and surface a specific error the caller can act on.
+	 *
+	 * @param array<string, mixed> $atts
+	 * @return false|null False when blocked; null to carry on.
+	 */
+	private function block_suppressed( Message $message, array $atts ): ?bool {
+		$suppressed = $this->suppressor->first_suppressed( $message->to );
+		if ( '' !== $suppressed ) {
+			$error = new \WP_Error(
+				Recipient_Suppressor::ERROR_CODE,
+				$this->suppressor->message( $suppressed ),
+				array(
+					'to'    => $atts['to'] ?? '',
+					'email' => $suppressed,
+				)
+			);
+			/**
+			 * Mirror WordPress's own wp_mail failure signal so logging and
+			 * integrations can read why the send was blocked. (wp_mail() doesn't
+			 * fire this itself when pre_wp_mail short-circuits.)
+			 */
+			do_action( 'wp_mail_failed', $error ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core's own hook, fired as wp_mail() fires it.
+			return false;
+		}
+		return null;
+	}
+
 }

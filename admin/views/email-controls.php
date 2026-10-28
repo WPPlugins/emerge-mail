@@ -1,6 +1,9 @@
 <?php
 /**
  * @var array<int, string> $enabled_keys
+ * @var bool               $platform_linked
+ * @var bool               $emerge_suppress_bounced
+ * @var bool               $emerge_show_bounces  Connected to Emerge, or a direct connection from before 2.0.
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -12,7 +15,64 @@ $emerge_log_link    = '<a href="' . esc_url( $emerge_log_url ) . '">' . esc_html
 $emerge_link_kses   = array( 'a' => array( 'href' => array() ) );
 ?>
 <div class="wrap">
-	<h1><?php esc_html_e( 'Email Settings', 'emerge-mail' ); ?></h1>
+	<h1><?php esc_html_e( 'Settings', 'emerge-mail' ); ?></h1>
+
+	<h2><?php esc_html_e( 'Newsletters & campaigns', 'emerge-mail' ); ?></h2>
+	<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="emerge-campaigns-toggle">
+		<?php wp_nonce_field( 'emerge_mail_campaigns_toggle' ); ?>
+		<input type="hidden" name="action" value="emerge_mail_campaigns_toggle" />
+		<?php if ( Emerge_Mail\Campaigns_Module::is_enabled() ) : ?>
+			<input type="hidden" name="mode" value="disable" />
+			<p>
+				<?php esc_html_e( 'On — Contacts, Segments, Templates, Automation, Broadcasts and Newsletters are in the Emerge Mail menu; their settings are below.', 'emerge-mail' ); ?>
+			</p>
+			<?php
+			$emerge_sync = Emerge_Mail\Campaigns_Module::contact_sync_progress();
+			if ( null !== $emerge_sync ) :
+				?>
+				<p class="description">
+					<?php
+					echo $emerge_sync['synced'] >= $emerge_sync['total']
+						? esc_html( sprintf( /* translators: %s: number of contacts */ __( 'Contact sync: all %s contacts are synced to Emerge.', 'emerge-mail' ), number_format_i18n( $emerge_sync['total'] ) ) )
+						: esc_html( sprintf( /* translators: 1: contacts synced so far, 2: all contacts */ __( 'Contact sync: %1$s of %2$s contacts sent to Emerge so far — the rest go up every few minutes.', 'emerge-mail' ), number_format_i18n( $emerge_sync['synced'] ), number_format_i18n( $emerge_sync['total'] ) ) );
+					?>
+				</p>
+			<?php endif; ?>
+			<p>
+				<button type="submit" class="button" onclick="return window.confirm( '<?php echo esc_js( __( 'Turn off newsletters & campaigns? Their screens are hidden and scheduled sends and the contact sync stop; your contacts and campaigns are kept for when you turn them back on.', 'emerge-mail' ) ); ?>' );"><?php esc_html_e( 'Turn off newsletters & campaigns', 'emerge-mail' ); ?></button>
+			</p>
+		<?php elseif ( ! $platform_linked ) : ?>
+			<?php /* Newsletters send only through Emerge — they unlock once the site is connected. */ ?>
+			<p class="description">
+				<?php
+				echo Emerge_Mail\Campaigns_Module::legacy_installed()
+					? esc_html__( 'Your Emerge Campaigns contacts, templates and campaigns can move into Emerge Mail. Campaigns now send through Emerge, so connect it first — then switch here.', 'emerge-mail' )
+					: esc_html__( 'Collect contacts from your site, build newsletters in the block editor, and send campaigns and automations through Emerge. Connect a free Emerge account to turn them on.', 'emerge-mail' );
+				?>
+			</p>
+			<p>
+				<a class="button button-primary" href="<?php echo esc_url( admin_url( 'admin.php?page=' . Emerge_Mail\Admin::PAGE_SLUG ) ); ?>"><?php esc_html_e( 'Connect Emerge', 'emerge-mail' ); ?></a>
+			</p>
+		<?php else : ?>
+			<input type="hidden" name="mode" value="enable" />
+			<p class="description">
+				<?php
+				echo Emerge_Mail\Campaigns_Module::legacy_installed()
+					? esc_html__( 'Moves your Emerge Campaigns contacts, templates and campaigns into Emerge Mail and deactivates the Emerge Campaigns plugin. While your site is connected to Emerge, your contacts’ addresses and subscription status sync to your Emerge account.', 'emerge-mail' )
+					: esc_html__( 'Collect contacts from your site, build newsletters in the block editor, and send campaigns and automations through Emerge. While your site is connected to Emerge, your contacts’ addresses and subscription status sync to your Emerge account.', 'emerge-mail' );
+				?>
+			</p>
+			<p>
+				<button type="submit" class="button button-primary">
+					<?php
+					echo Emerge_Mail\Campaigns_Module::legacy_installed()
+						? esc_html__( 'Switch from Emerge Campaigns', 'emerge-mail' )
+						: esc_html__( 'Turn on', 'emerge-mail' );
+					?>
+				</button>
+			</p>
+		<?php endif; ?>
+	</form>
 
 	<form method="post">
 		<?php wp_nonce_field( 'emerge_mail_email_controls' ); ?>
@@ -54,24 +114,55 @@ $emerge_link_kses   = array( 'a' => array( 'href' => array() ) );
 			</tbody>
 		</table>
 
-		<h2><?php esc_html_e( 'Bounce handling', 'emerge-mail' ); ?></h2>
+		<?php
+		// One place for bounces and complaints, whichever part handles them:
+		// Emerge (collects them for everything it sends and stops sending to
+		// those addresses), the contacts (newsletters module) and this site's
+		// own wp_mail() guard, which only matters while email can go out
+		// without Emerge — not connected, or falling back.
+		$emerge_campaigns_on = Emerge_Mail\Campaigns_Module::is_loaded() && class_exists( '\\Emerge\\Campaigns\\Admin\\Settings_Screen' );
+		?>
+		<?php if ( $emerge_show_bounces ) : ?>
+		<h2 id="bounces"><?php esc_html_e( 'Bounces & complaints', 'emerge-mail' ); ?></h2>
+		<p class="description">
+			<?php
+			if ( $platform_linked ) {
+				esc_html_e( 'Emerge collects bounces and spam complaints from all your senders and stops sending to those addresses. Each one is reported back here every few minutes and recorded in the Activity Log.', 'emerge-mail' );
+			} else {
+				echo wp_kses(
+					sprintf(
+						/* translators: %s: link to the Activity Log page, text "Activity Log". */
+						__( 'Bounces and spam complaints your email connections report are recorded in the %s.', 'emerge-mail' ),
+						$emerge_log_link
+					),
+					$emerge_link_kses
+				);
+			}
+			if ( $emerge_campaigns_on ) {
+				echo ' ';
+				esc_html_e( 'The matching contact is updated too: hard bounces and complaints stop them being mailed and hide them from the default Contacts view; soft bounces are marked but kept mailable.', 'emerge-mail' );
+			}
+			?>
+		</p>
 		<p class="description">
 			<?php
 			echo wp_kses(
-				sprintf(
-					/* translators: %s: link to the Activity Log page, text "Activity Log". */
-					__( 'Choose what Emerge Mail does when a recipient hard-bounces or files a spam complaint. Uses locally stored data in the %s.', 'emerge-mail' ),
-					$emerge_log_link
-				),
-				$emerge_link_kses
+				$emerge_campaigns_on
+					/* translators: 1: bounce action name, 2: record-bounce action name (both in code tags). */
+					? sprintf( __( 'For developers: every bounce fires %1$s. Other plugins can report a bounce for a contact by firing %2$s with the recipient email and bounce type.', 'emerge-mail' ), '<code>emerge_mail_bounce_received</code>', '<code>emerge_campaigns_record_bounce</code>' )
+					/* translators: %s: bounce action name in a code tag. */
+					: sprintf( __( 'For developers: every bounce fires %s.', 'emerge-mail' ), '<code>emerge_mail_bounce_received</code>' ),
+				array( 'code' => array() )
 			);
 			?>
 		</p>
 		<table class="form-table" role="presentation">
 			<tbody>
+				<?php if ( ! $platform_linked ) : ?>
 				<tr>
 					<th scope="row"><?php esc_html_e( 'Undeliverable addresses', 'emerge-mail' ); ?></th>
 					<td>
+						<input type="hidden" name="emerge_mail_suppress_bounced_field" value="1" />
 						<label for="emerge_mail_suppress_bounced">
 							<input type="checkbox"
 								id="emerge_mail_suppress_bounced"
@@ -86,136 +177,24 @@ $emerge_link_kses   = array( 'a' => array( 'href' => array() ) );
 						</p>
 					</td>
 				</tr>
+				<?php endif; ?>
+				<?php
+				if ( $emerge_campaigns_on ) {
+					\Emerge\Campaigns\Admin\Settings_Screen::render_bounce_rows();
+				}
+				?>
 			</tbody>
 		</table>
+		<?php endif; ?>
 
 		<?php submit_button( __( 'Save changes', 'emerge-mail' ), 'primary', 'emerge_mail_save_email_controls' ); ?>
 	</form>
 
-	<h2><?php esc_html_e( 'Bounce reporting', 'emerge-mail' ); ?></h2>
-	<p class="description">
-		<?php esc_html_e( 'How providers report bounces and spam complaints back to your site. Each one is recorded in the Activity Log, classified as a hard or soft bounce (or a complaint), and the bounce action fires for downstream consumers.', 'emerge-mail' ); ?>
-	</p>
-
-	<?php if ( ! $emerge_has_bounce_provider ) : ?>
-		<p class="description">
-			<?php esc_html_e( 'Connect a SendGrid, Mailgun, Brevo, Amazon SES, or Gmail account to enable bounce reporting.', 'emerge-mail' ); ?>
-		</p>
-	<?php else : ?>
-		<?php
-		$emerge_icon_kses = array(
-			'svg'    => array(
-				'width'           => true,
-				'height'          => true,
-				'viewbox'         => true,
-				'fill'            => true,
-				'stroke'          => true,
-				'stroke-width'    => true,
-				'stroke-linecap'  => true,
-				'stroke-linejoin' => true,
-				'aria-hidden'     => true,
-				'focusable'       => true,
-			),
-			'rect'   => array(
-				'x'      => true,
-				'y'      => true,
-				'width'  => true,
-				'height' => true,
-				'rx'     => true,
-				'ry'     => true,
-			),
-			'path'   => array( 'd' => true ),
-			'circle' => array(
-				'cx' => true,
-				'cy' => true,
-				'r'  => true,
-			),
-		);
-		$emerge_copy_icon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
-			. '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>'
-			. '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
-		$emerge_view_icon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
-			. '<path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"></path>'
-			. '<circle cx="12" cy="12" r="3"></circle></svg>';
-		?>
-
-		<?php if ( ! empty( $emerge_webhook_providers ) ) : ?>
-			<h3><?php esc_html_e( 'Webhook providers', 'emerge-mail' ); ?></h3>
-			<p class="description">
-				<?php esc_html_e( 'Paste this URL into the webhook / event settings of your provider. One endpoint handles SendGrid, Mailgun, Brevo, and Amazon SES — it detects the provider from the payload.', 'emerge-mail' ); ?>
-			</p>
-			<p>
-				<input type="text"
-					id="emerge-webhook-url"
-					class="large-text code"
-					style="max-width: 32rem;"
-					value="<?php echo esc_attr( $emerge_webhook_url ); ?>"
-					readonly />
-				<button type="button"
-					class="button emerge-icon-button"
-					data-emerge-copy-target="emerge-webhook-url"
-					title="<?php esc_attr_e( 'Copy webhook URL', 'emerge-mail' ); ?>"
-					aria-label="<?php esc_attr_e( 'Copy webhook URL', 'emerge-mail' ); ?>">
-					<?php echo wp_kses( $emerge_copy_icon, $emerge_icon_kses ); ?>
-				</button>
-			</p>
-			<p class="description">
-				<?php
-				printf(
-					/* translators: %s: comma-separated list of connected provider names */
-					esc_html__( 'Active for your connected provider(s): %s.', 'emerge-mail' ),
-					esc_html( implode( ', ', $emerge_webhook_providers ) )
-				);
-				?>
-			</p>
-			<?php if ( isset( $emerge_webhook_providers['ses'] ) ) : ?>
-				<p class="description">
-					<?php esc_html_e( 'Amazon SES reports via SNS rather than a direct webhook: create an SNS topic with an HTTPS subscription to this URL, then point your SES bounce + complaint notifications (identity settings or a configuration set) at that topic. The subscription confirms automatically.', 'emerge-mail' ); ?>
-				</p>
-			<?php endif; ?>
-		<?php endif; ?>
-
-		<?php if ( '' !== $emerge_gmail_script ) : ?>
-			<h3><?php esc_html_e( 'Gmail', 'emerge-mail' ); ?></h3>
-			<p class="description">
-				<?php
-				echo wp_kses(
-					__( 'Gmail can\'t send webhooks — bounces arrive as messages in the mailbox. A small Google Apps Script reads them and forwards them here. <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener noreferrer">Create a project at script.google.com</a>, paste the script below (your secret URL is already embedded), then run the emergeSetup function once and approve the permissions — it installs a 15-minute trigger automatically.', 'emerge-mail' ),
-					array(
-						'a' => array(
-							'href'   => array(),
-							'target' => array(),
-							'rel'    => array(),
-						),
-					)
-				);
-				?>
-			</p>
-			<p id="emerge-gmail-script-wrap" style="display: none;">
-				<textarea id="emerge-gmail-script" rows="10" class="large-text code" readonly style="font-family: monospace; white-space: pre;"><?php echo esc_textarea( $emerge_gmail_script ); ?></textarea>
-			</p>
-			<p>
-				<button type="button"
-					class="button emerge-script-button"
-					data-emerge-toggle-script="emerge-gmail-script-wrap"
-					data-emerge-show-label="<?php esc_attr_e( 'View script', 'emerge-mail' ); ?>"
-					data-emerge-hide-label="<?php esc_attr_e( 'Hide script', 'emerge-mail' ); ?>"
-					aria-expanded="false"
-					aria-controls="emerge-gmail-script-wrap">
-					<?php echo wp_kses( $emerge_view_icon, $emerge_icon_kses ); ?>
-					<span class="emerge-toggle-label"><?php esc_html_e( 'View script', 'emerge-mail' ); ?></span>
-				</button>
-				<button type="button"
-					class="button emerge-script-button"
-					data-emerge-copy-target="emerge-gmail-script">
-					<?php echo wp_kses( $emerge_copy_icon, $emerge_icon_kses ); ?>
-					<span><?php esc_html_e( 'Copy script', 'emerge-mail' ); ?></span>
-				</button>
-			</p>
-		<?php endif; ?>
-
-		<p class="description">
-			<?php esc_html_e( 'Treat the endpoint URL as secret — it includes a token that authorizes it. If it leaks, rotate it by deleting the "emerge_mail_webhook_secret" option.', 'emerge-mail' ); ?>
-		</p>
-	<?php endif; ?>
+	<?php
+	/**
+	 * Fires at the end of the Settings page — the campaigns module renders
+	 * its sections (contacts, webhook) here.
+	 */
+	do_action( 'emerge_mail_settings_sections' );
+	?>
 </div>

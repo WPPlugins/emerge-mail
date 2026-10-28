@@ -1,0 +1,65 @@
+/**
+ * Standalone "preference" / "unsubscribe" / "result" page styles.
+ *
+ * Served by Public_Endpoints::respond_simple_page() — a self-contained
+ * HTML response that lives outside the WordPress template hierarchy
+ * (no theme, no wp_head). Linked via plain <link rel="stylesheet"> in
+ * the rendered page since the standard enqueue pipeline (wp_head /
+ * wp_footer hooks) doesn't run here.
+ */
+
+body {
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+	background: #fafafa;
+	color: #1f2937;
+	margin: 0;
+	padding: 48px 24px;
+}
+
+.wrap {
+	max-width: 480px;
+	margin: 0 auto;
+	background: #fff;
+	padding: 32px;
+	border-radius: 8px;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+h1 {
+	font-size: 22px;
+	margin: 0 0 16px;
+}
+
+p {
+	font-size: 16px;
+	line-height: 1.55;
+	margin: 0 0 12px;
+}
+
+.emerge-btn {
+	display: inline-block;
+	padding: 10px 16px;
+	font-size: 15px;
+	font-weight: 500;
+	color: #fff;
+	background: #b91c1c;
+	border: 0;
+	border-radius: 6px;
+	cursor: pointer;
+}
+
+.emerge-btn:hover {
+	background: #991b1b;
+}
+
+.emerge-footer {
+	margin-top: 32px;
+	padding-top: 16px;
+	border-top: 1px solid #e5e7eb;
+	font-size: 13px;
+	color: #6b7280;
+}
+
+.emerge-footer a {
+	color: #4b5563;
+}

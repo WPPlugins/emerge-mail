@@ -125,62 +125,6 @@
 		} );
 	}
 
-	function bindConnectFormToggles() {
-		var toggles = document.querySelectorAll( '[data-emerge-toggle-form]' );
-		if ( ! toggles.length ) {
-			return;
-		}
-		Array.prototype.forEach.call( toggles, function ( btn ) {
-			btn.addEventListener( 'click', function () {
-				var targetId = btn.getAttribute( 'data-emerge-toggle-form' );
-				if ( ! targetId ) {
-					return;
-				}
-				var target = document.getElementById( targetId );
-				if ( ! target ) {
-					return;
-				}
-				// Close any other open connect form before opening this one
-				// so only one credential sheet is on screen at a time.
-				var forms = document.querySelectorAll( '.emerge-connect-form' );
-				var isCurrentlyHidden = ( 'none' === target.style.display || '' === target.style.display );
-				Array.prototype.forEach.call( forms, function ( form ) {
-					if ( form !== target ) {
-						form.style.display = 'none';
-					}
-				} );
-				target.style.display = isCurrentlyHidden ? '' : 'none';
-			} );
-		} );
-	}
-
-	function bindScriptToggles() {
-		var buttons = document.querySelectorAll( '[data-emerge-toggle-script]' );
-		if ( ! buttons.length ) {
-			return;
-		}
-		Array.prototype.forEach.call( buttons, function ( btn ) {
-			var labelEl   = btn.querySelector( '.emerge-toggle-label' );
-			var showLabel = btn.getAttribute( 'data-emerge-show-label' ) || ( labelEl ? labelEl.textContent.trim() : '' );
-			var hideLabel = btn.getAttribute( 'data-emerge-hide-label' ) || showLabel;
-			btn.addEventListener( 'click', function () {
-				var target = document.getElementById( btn.getAttribute( 'data-emerge-toggle-script' ) );
-				if ( ! target ) {
-					return;
-				}
-				// Drive state off aria-expanded, not the inline display value:
-				// once shown we set display to '' (not a sentinel), so reading
-				// display back can't reliably tell shown from hidden.
-				var expanded = ( 'true' !== btn.getAttribute( 'aria-expanded' ) );
-				target.style.display = expanded ? '' : 'none';
-				btn.setAttribute( 'aria-expanded', expanded ? 'true' : 'false' );
-				if ( labelEl ) {
-					labelEl.textContent = expanded ? hideLabel : showLabel;
-				}
-			} );
-		} );
-	}
-
 	// A checkbox with data-emerge-reveal="<id>" shows/hides that element as
 	// it's toggled (e.g. Throttle → its "Always / Only when bulk sending"
 	// options). The view renders the initial state server-side.
@@ -196,63 +140,19 @@
 		} );
 	}
 
-	function bindCopyButtons() {
-		var buttons = document.querySelectorAll( '[data-emerge-copy-target]' );
-		if ( ! buttons.length ) {
-			return;
-		}
-		Array.prototype.forEach.call( buttons, function ( btn ) {
-			btn.addEventListener( 'click', function () {
-				var target = document.getElementById( btn.getAttribute( 'data-emerge-copy-target' ) );
-				if ( ! target ) {
-					return;
-				}
-				var value = target.value;
-				var done = function () {
-					var original = btn.getAttribute( 'title' );
-					btn.classList.add( 'updated-message' );
-					btn.setAttribute( 'title', 'Copied' );
-					window.setTimeout( function () {
-						btn.classList.remove( 'updated-message' );
-						if ( original ) {
-							btn.setAttribute( 'title', original );
-						}
-					}, 1500 );
-				};
-				if ( window.navigator && window.navigator.clipboard ) {
-					window.navigator.clipboard.writeText( value ).then( done, function () {
-						target.select();
-						document.execCommand( 'copy' );
-						done();
-					} );
-				} else {
-					target.select();
-					document.execCommand( 'copy' );
-					done();
-				}
-			} );
-		} );
-	}
-
 	if ( document.readyState === 'loading' ) {
 		document.addEventListener( 'DOMContentLoaded', function () {
 			bindDisconnectConfirm();
 			bindDeactivateConfirm();
-			bindConnectFormToggles();
 			bindOAuthPopupLaunchers();
 			bindOAuthCompletionListener();
-			bindScriptToggles();
-			bindCopyButtons();
 			bindRevealToggles();
 		} );
 	} else {
 		bindDisconnectConfirm();
 		bindDeactivateConfirm();
-		bindConnectFormToggles();
 		bindOAuthPopupLaunchers();
 		bindOAuthCompletionListener();
-		bindScriptToggles();
-		bindCopyButtons();
 		bindRevealToggles();
 	}
 } )();

@@ -74,7 +74,7 @@ class OAuth_Client {
 			: false;
 
 		if ( ! $decoded ) {
-			$this->finish_oauth( __( 'Invalid OAuth state.', 'emerge-mail' ), null, false );
+			self::finish( __( 'Invalid OAuth state.', 'emerge-mail' ), null, false );
 			return;
 		}
 
@@ -82,7 +82,7 @@ class OAuth_Client {
 		delete_transient( self::TRANSIENT_PREFIX . $decoded['id'] );
 
 		if ( ! is_array( $session ) || empty( $session['verifier'] ) || empty( $session['provider'] ) ) {
-			$this->finish_oauth( __( 'OAuth session expired. Try connecting again.', 'emerge-mail' ), null, $is_popup );
+			self::finish( __( 'OAuth session expired. Try connecting again.', 'emerge-mail' ), null, $is_popup );
 			return;
 		}
 
@@ -91,13 +91,27 @@ class OAuth_Client {
 		$tokens       = $this->exchange_code( $provider, $code, (string) $session['verifier'], $redirect_uri );
 
 		if ( is_wp_error( $tokens ) ) {
-			$this->finish_oauth( $tokens->get_error_message(), null, $is_popup );
+			self::finish( $tokens->get_error_message(), null, $is_popup );
 			return;
 		}
 
 		$store = new Connection_Store( $this->settings );
+		// Since 2.0 direct connections can only be renewed, not added (2.1
+		// removes them): signing in again to a mailbox that's already
+		// connected refreshes it; any other account goes through Emerge.
+		$known = false;
+		foreach ( $store->all() as $conn ) {
+			if ( ( $conn['provider'] ?? '' ) === ( $tokens['provider'] ?? '' ) && strtolower( (string) ( $conn['email'] ?? '' ) ) === strtolower( (string) ( $tokens['email'] ?? '' ) ) ) {
+				$known = true;
+				break;
+			}
+		}
+		if ( ! $known ) {
+			self::finish( __( 'New email connections can’t be added any more — connect Emerge and add this account as a sender there instead. To renew an existing connection, sign in to the same mailbox.', 'emerge-mail' ), null, $is_popup );
+			return;
+		}
 		$store->upsert_from_oauth( $tokens );
-		$this->finish_oauth( null, __( 'Email account connected successfully.', 'emerge-mail' ), $is_popup );
+		self::finish( null, __( 'Email account reconnected.', 'emerge-mail' ), $is_popup );
 	}
 
 	/**
@@ -177,11 +191,11 @@ class OAuth_Client {
 
 	/**
 	 * Funnel for every OAuth termination path — success or error, popup
-	 * or same-window. Stashes the message into the standard admin-notice
+	 * or same-window — shared with the Emerge connect flow (Platform). Stashes the message into the standard admin-notice
 	 * transient (so the next page render picks it up), then either
 	 * renders the popup-completion HTML or does the classic redirect.
 	 */
-	private function finish_oauth( ?string $error_message, ?string $success_message, bool $is_popup ): void {
+	public static function finish( ?string $error_message, ?string $success_message, bool $is_popup ): void {
 		if ( null !== $error_message ) {
 			set_transient( 'emerge_mail_admin_error', $error_message, 30 );
 		}
@@ -190,7 +204,7 @@ class OAuth_Client {
 		}
 
 		if ( $is_popup ) {
-			$this->render_popup_completion( $error_message, $success_message );
+			self::render_popup_completion( $error_message, $success_message );
 			exit;
 		}
 
@@ -216,7 +230,7 @@ class OAuth_Client {
 	 * close it leaves the "you can close this window" message rather than
 	 * navigating the popup to the settings page.
 	 */
-	private function render_popup_completion( ?string $error_message, ?string $success_message ): void {
+	private static function render_popup_completion( ?string $error_message, ?string $success_message ): void {
 		$payload    = wp_json_encode(
 			array(
 				'type'    => 'emerge-mail-oauth-complete',

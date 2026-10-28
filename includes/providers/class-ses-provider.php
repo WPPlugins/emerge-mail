@@ -151,7 +151,7 @@ class SES_Provider extends Abstract_Api_Key_Provider implements Webhook_Provider
 		$payload = $this->build_payload( $connection, $message );
 		$body    = (string) wp_json_encode( $payload );
 
-		$host     = sprintf( 'email.%s.amazonaws.com', $region );
+		$host     = sprintf( 'email.%s.amazonaws.com', $region ); // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- The Amazon SES API endpoint the message is sent to, not a hosted asset.
 		$path     = '/v2/email/outbound-emails';
 		$endpoint = 'https://' . $host . $path;
 
@@ -202,7 +202,7 @@ class SES_Provider extends Abstract_Api_Key_Provider implements Webhook_Provider
 			return new \WP_Error( 'emerge_validate_failed', __( 'Amazon SES access key, secret, or region missing.', 'emerge-mail' ) );
 		}
 
-		$host     = sprintf( 'email.%s.amazonaws.com', $region );
+		$host     = sprintf( 'email.%s.amazonaws.com', $region ); // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- The Amazon SES API endpoint used to validate the credentials, not a hosted asset.
 		$path     = '/v2/email/account';
 		$endpoint = 'https://' . $host . $path;
 

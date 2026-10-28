@@ -8,11 +8,19 @@ final class Plugin {
 
 	private static ?self $instance = null;
 
+	/** Set at boot — the campaigns module sends through it (Platform). */
+	private ?Platform $platform = null;
+
 	public static function instance(): self {
 		if ( null === self::$instance ) {
 			self::$instance = new self();
 		}
 		return self::$instance;
+	}
+
+	/** This site's Emerge connection — null before boot (plugins_loaded). */
+	public function platform(): ?Platform {
+		return $this->platform;
 	}
 
 	public function init(): void {
@@ -41,6 +49,7 @@ final class Plugin {
 		require_once EMERGE_MAIL_PATH . 'includes/providers/class-smtp-provider.php';
 		require_once EMERGE_MAIL_PATH . 'includes/providers/class-provider-factory.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-orchestrator.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-platform.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-mailer.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-recipient-suppressor.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-token-scheduler.php';
@@ -51,11 +60,11 @@ final class Plugin {
 		require_once EMERGE_MAIL_PATH . 'includes/class-soft-bounce-promoter.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-suppression-manager.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-log-list-table.php';
-		require_once EMERGE_MAIL_PATH . 'includes/class-usage-reporter.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-admin.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-bounce-classifier.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-send-logger.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-webhook-controller.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-platform-sync.php';
 	}
 
 	public function boot(): void {
@@ -63,6 +72,9 @@ final class Plugin {
 		$connections = new Connection_Store( $settings );
 		$oauth       = new OAuth_Client( $settings );
 		$oauth->register();
+		$platform    = new Platform( $settings );
+		$platform->register();
+		$this->platform = $platform;
 
 		$providers    = new Providers\Provider_Factory( $settings, $oauth );
 		$log_store    = new Log_Store();
@@ -70,14 +82,15 @@ final class Plugin {
 		$suppressor   = new Recipient_Suppressor( $settings, $log_store );
 		$promoter     = new Soft_Bounce_Promoter( $log_store );
 
-		( new Mailer( $settings, $orchestrator, $suppressor ) )->register();
+		( new Mailer( $settings, $orchestrator, $suppressor, $platform ) )->register();
 		( new Token_Scheduler( $settings, $connections, $providers ) )->register();
 		( new Suppression_Manager( $settings, $log_store ) )->register();
-		( new Usage_Reporter( $settings, $log_store ) )->register();
-		( new Admin( $settings, $connections, $oauth, $orchestrator, $log_store ) )->register();
+		( new Admin( $settings, $connections, $oauth, $orchestrator, $log_store, $platform ) )->register();
 
 		( new Send_Logger( $log_store, new Bounce_Classifier(), $connections, $promoter ) )->register();
-		( new Webhook_Controller( $providers, $log_store, $connections, $promoter ) )->register();
+		$webhooks = new Webhook_Controller( $providers, $log_store, $connections, $promoter );
+		$webhooks->register();
+		( new Platform_Sync( $platform, $webhooks ) )->register();
 
 		add_action( Log_Store::HOOK_PRUNE, array( $log_store, 'prune' ) );
 
@@ -117,6 +130,18 @@ final class Plugin {
 				delete_option( 'emerge_usage_counters' );
 			}
 
+			// 2.0.0: the daily usage report to redigit.net is gone (Emerge
+			// counts what it sends). Clear its schedule and cursor.
+			if ( version_compare( $stored, '2.0.0', '<' ) ) {
+				foreach ( array( 'emerge_mail_usage_report', 'emerge_usage_report' ) as $hook ) {
+					wp_clear_scheduled_hook( $hook );
+					if ( function_exists( 'as_unschedule_all_actions' ) ) {
+						as_unschedule_all_actions( $hook, array(), 'emerge-mail' );
+					}
+				}
+				delete_option( 'emerge_mail_usage_last_sent_at' );
+			}
+
 			update_option( Settings::OPTION_DB_VERSION, EMERGE_MAIL_VERSION, false );
 		}
 	}
@@ -125,8 +150,8 @@ final class Plugin {
 	 * One-time rename of the plugin's public footprints from the bare `emerge_`
 	 * prefix to `emerge_mail_`, so they can't collide with sibling "emerge"
 	 * plugins (e.g. Campaigns) or third-party plugins. Renames wp_options in
-	 * place — connections, the encryption key, settings, the round-robin cursor,
-	 * the usage cursor, and the webhook secret all carry over — and clears the
+	 * place — connections, the encryption key, settings, the round-robin cursor
+	 * and the webhook secret all carry over — and clears the
 	 * old recurring cron hooks (the schedulers re-register the new names on
 	 * `init`). Idempotent: every step is guarded, so a half-finished run (e.g.
 	 * interrupted by a fatal) simply resumes on the next load.
@@ -141,7 +166,6 @@ final class Plugin {
 			'emerge_suppressions'       => Settings::OPTION_SUPPRESSIONS,
 			'emerge_connections_enc'    => Connection_Store::OPTION_CONNECTIONS,
 			'emerge_rr_cursor'          => Connection_Store::OPTION_RR_CURSOR,
-			'emerge_usage_last_sent_at' => Usage_Reporter::OPTION_LAST_SENT,
 			'emerge_webhook_secret'     => Webhook_Controller::OPTION_SECRET,
 			// Rename the db-version key LAST: until it lands under the new name,
 			// maybe_run_migrations() still sees "not migrated" and re-runs this,
@@ -153,9 +177,8 @@ final class Plugin {
 		}
 
 		// WP-Cron / Action Scheduler recurring events keyed by the old hook
-		// names. Clear them; Token_Scheduler and Usage_Reporter re-register
-		// under the new hook names on `init` (both schedule() calls are no-ops
-		// when an entry already exists).
+		// names. Clear them; Token_Scheduler re-registers under the new hook
+		// name on `init` (its schedule() is a no-op when an entry exists).
 		foreach ( array( 'emerge_maintain_tokens', 'emerge_usage_report' ) as $old_hook ) {
 			wp_clear_scheduled_hook( $old_hook );
 			if ( function_exists( 'as_unschedule_all_actions' ) ) {
@@ -212,6 +235,13 @@ final class Plugin {
 	private function ensure_log_prune_scheduled(): void {
 		if ( ! wp_next_scheduled( Log_Store::HOOK_PRUNE ) ) {
 			wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', Log_Store::HOOK_PRUNE );
+		}
+	}
+
+	/** Stops the campaigns module's scheduled jobs; its data stays. */
+	public static function on_deactivation(): void {
+		if ( Campaigns_Module::is_loaded() && class_exists( '\\Emerge\\Campaigns\\Deactivator' ) ) {
+			\Emerge\Campaigns\Deactivator::deactivate();
 		}
 	}
 

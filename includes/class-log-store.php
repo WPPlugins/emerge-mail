@@ -428,11 +428,12 @@ class Log_Store {
 		}
 		global $wpdb;
 		$table = self::table_name();
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; id bound via prepare.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; id bound via prepare.
 		$row = $wpdb->get_row(
 			$wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $id ),
 			ARRAY_A
 		);
+		// phpcs:enable
 		return is_array( $row ) ? $row : null;
 	}
 
@@ -517,7 +518,7 @@ class Log_Store {
 			$order = 'ORDER BY id DESC';
 		}
 
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; $where/$order are generated clause strings; all values bound via prepare.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- $table from $wpdb->prefix; $where/$order are generated clause strings; all values bound via prepare.
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
 				"SELECT * FROM {$table} WHERE {$where} {$order} LIMIT 1",
@@ -552,7 +553,7 @@ class Log_Store {
 
 		$since     = time() - ( $window_days * DAY_IN_SECONDS );
 		$soft_like = $wpdb->esc_like( Send_Event_Types::BOUNCE_SOFT ) . '%';
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; values bound via prepare.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; values bound via prepare.
 		return (int) $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT COUNT(*) FROM {$table} WHERE to_email = %s AND created_at > %d AND type LIKE %s",
@@ -561,6 +562,7 @@ class Log_Store {
 				$soft_like
 			)
 		);
+		// phpcs:enable
 	}
 
 	/**
@@ -577,7 +579,7 @@ class Log_Store {
 
 		$since      = time() - max( 1, $within_seconds );
 		$error_like = $wpdb->esc_like( 'send.error.' ) . '%';
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; values bound via prepare.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; values bound via prepare.
 		$last = $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT created_at FROM {$table} WHERE created_at >= %d AND ( type = %s OR type LIKE %s ) ORDER BY created_at DESC LIMIT 1",
@@ -586,6 +588,7 @@ class Log_Store {
 				$error_like
 			)
 		);
+		// phpcs:enable
 		return null === $last ? null : (int) $last;
 	}
 

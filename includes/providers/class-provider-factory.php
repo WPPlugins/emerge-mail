@@ -99,6 +99,7 @@ class Provider_Factory {
 			'ses'       => 'Amazon SES',
 			'brevo'     => 'Brevo',
 			'smtp'      => 'SMTP',
+			'emerge'    => 'Emerge',
 			default     => ucfirst( $provider ),
 		};
 	}
@@ -171,6 +172,10 @@ class Provider_Factory {
 				. '<path d="M3 5h12v8H3z" fill="none" stroke="#fff" stroke-width="1.3"/>'
 				. '<path d="M3 5l6 4 6-4" stroke="#fff" stroke-width="1.3" fill="none"/>'
 				. '<circle cx="13.5" cy="5" r="2" fill="#0B996E" stroke="#fff" stroke-width="1"/>'
+				. '</svg>',
+			'emerge' => '<svg ' . $base . '>'
+				. '<rect width="18" height="18" rx="3" fill="#111827"/>'
+				. '<path d="M5 4.5h8M5 9h6M5 13.5h8M5 4.5v9" stroke="#fff" stroke-width="1.6" fill="none"/>'
 				. '</svg>',
 			'smtp' => '<svg ' . $base . '>'
 				. '<rect width="18" height="18" rx="3" fill="#4b5563"/>'

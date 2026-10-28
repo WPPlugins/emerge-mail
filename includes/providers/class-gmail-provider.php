@@ -16,7 +16,7 @@ class Gmail_Provider extends Abstract_Mail_Provider implements Webhook_Provider_
 
 	/**
 	 * Gmail can't push webhooks — bounces come back as DSN messages in the
-	 * mailbox. An external Apps Script (see admin/assets/gmail-bounce-forwarder.gs)
+	 * mailbox. An external Apps Script (now provided by Emerge, Senders page)
 	 * reads and classifies them, then POSTs an Emerge-native payload here:
 	 *
 	 *   { "emerge_source": "gmail", "mailbox": "you@gmail.com",

@@ -1,0 +1,183 @@
+<?php
+
+namespace Emerge\Campaigns\Automations;
+
+use Emerge\Campaigns\Admin\Admin_Menu;
+use Emerge\Campaigns\Campaigns\Campaign;
+use Emerge\Campaigns\Contacts\Contact_Repository;
+use Emerge\Campaigns\Templates\Merge_Tags;
+use Emerge\Campaigns\Templates\Template_Renderer;
+use Emerge\Campaigns\Templates\Template_Repository;
+use Emerge_Mail\Platform;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Each automation here is an automation in Emerge, triggered from WordPress
+ * (its trigger shows as this site there):
+ *  - "new user registered" is per person: the welcome email lives on the
+ *    Emerge automation, and each signup enrolls the new user — in the
+ *    background, so registration never waits on Emerge (enroll_welcome()).
+ *  - "new post published" is a broadcast: each matching post is a run, its
+ *    email sent to the automation's Emerge segment as a campaign linked to
+ *    the automation (run(), from Platform_Dispatcher).
+ * The Emerge automation is created on first use and updated (name, status,
+ * welcome content, segment) every time it's used.
+ */
+final class Emerge_Automations {
+
+	public const HOOK_WELCOME = 'emerge_mail_campaigns_welcome';
+	/** Tries before a welcome enrollment is given up (Emerge unreachable). */
+	private const MAX_ATTEMPTS = 5;
+
+	public function __construct(
+		private ?Automation_Repository $automations = null,
+		private ?Contact_Repository $contacts = null,
+		private ?Template_Repository $templates = null,
+		private ?Merge_Tags $merge_tags = null,
+		private ?Template_Renderer $renderer = null,
+	) {
+		$this->automations ??= new Automation_Repository();
+		$this->contacts    ??= new Contact_Repository();
+		$this->templates   ??= new Template_Repository();
+		$this->merge_tags  ??= new Merge_Tags();
+		$this->renderer    ??= new Template_Renderer( $this->merge_tags );
+	}
+
+	public function register(): void {
+		add_action( self::HOOK_WELCOME, array( $this, 'enroll_welcome' ), 10, 3 );
+	}
+
+	private static function platform(): ?Platform {
+		$platform = \Emerge_Mail\Plugin::instance()->platform();
+		return $platform && $platform->is_linked() ? $platform : null;
+	}
+
+	/** Merge tags are case-insensitive here; Emerge's lookup isn't. */
+	private static function normalize_tags( string $text ): string {
+		return (string) preg_replace_callback(
+			'/\{\{\s*([a-z0-9_]+)\s*\}\}/i',
+			static fn( array $m ): string => '{{' . strtolower( $m[1] ) . '}}',
+			$text
+		);
+	}
+
+	/**
+	 * Creates or updates the automation's Emerge counterpart; returns its id.
+	 *
+	 * @return string|\WP_Error
+	 */
+	public function sync( Automation $automation, Platform $platform ) {
+		$payload = array(
+			'externalId'  => 'automation-' . $automation->id,
+			'name'        => $automation->name,
+			'status'      => $automation->is_active() ? 'active' : 'paused',
+			'externalUrl' => admin_url( 'admin.php?page=' . Admin_Menu::PAGE_AUTOMATION_EDIT . '&id=' . $automation->id ),
+		);
+
+		if ( Automation::TRIGGER_NEW_POST === $automation->trigger_type ) {
+			if ( null === $automation->platform_segment ) {
+				return new \WP_Error( 'emerge_mail_needs_segment', __( 'Choose an Emerge segment for this automation (Emerge Mail → Automation).', 'emerge-mail' ) );
+			}
+			$payload['mode']    = 'broadcast';
+			$payload['segment'] = $automation->platform_segment;
+		} else {
+			$template = $this->templates->find( $automation->template_id );
+			if ( ! $template ) {
+				return new \WP_Error( 'emerge_mail_no_template', __( 'This automation’s template no longer exists.', 'emerge-mail' ) );
+			}
+			// The recipient's own tags stay for Emerge; there's no per-person
+			// "view in browser" page for an automation email.
+			$context  = array_merge( $this->merge_tags->context_for_emerge_audience(), array( 'view_in_browser_url' => '' ) );
+			$rendered = $this->renderer->render( $template, $context );
+			// …so drop the footer's now-empty "View in browser" link (and the
+			// separator after it) rather than send a link that goes nowhere.
+			$rendered['html'] = (string) preg_replace( '/<a\b[^>]*\bhref=""[^>]*>[^<]*<\/a>\s*(?:&nbsp;|\x{00A0})*·(?:&nbsp;|\x{00A0})*\s*/u', '', $rendered['html'] );
+			$payload += array(
+				'subject'  => self::normalize_tags( $rendered['subject'] ),
+				'html'     => self::normalize_tags( $rendered['html'] ),
+				'fromName' => '' !== $automation->from_name ? $automation->from_name : wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ),
+				'replyTo'  => '' !== $automation->from_email ? $automation->from_email : (string) get_option( 'admin_email' ),
+			);
+		}
+
+		$result = $platform->upsert_automation( $payload );
+		return is_wp_error( $result ) ? $result : (string) ( $result['id'] ?? '' );
+	}
+
+	/**
+	 * A "new post published" run: the campaign's rendered email goes to the
+	 * automation's segment. Returns the run's campaign summary.
+	 *
+	 * @param array{subject: string, html: string} $rendered Normalized subject and HTML.
+	 * @return array<string, mixed>|\WP_Error
+	 */
+	public function run( Platform $platform, Automation $automation, Campaign $campaign, array $rendered ) {
+		$automation_id = $this->sync( $automation, $platform );
+		if ( is_wp_error( $automation_id ) ) {
+			return $automation_id;
+		}
+		return $platform->run_automation(
+			$automation_id,
+			array(
+				'externalId'      => 'campaign-' . $campaign->id . '-1',
+				'name'            => $campaign->name,
+				'subject'         => $rendered['subject'],
+				'html'            => $rendered['html'],
+				'fromName'        => '' !== $campaign->from_name ? $campaign->from_name : wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ),
+				'replyTo'         => $campaign->from_email,
+				'unsubscribeLink' => ! str_contains( $rendered['html'], '{{unsubscribe_url}}' ),
+			)
+		);
+	}
+
+	/** Enrolls the new user in the welcome automation shortly, off the signup request. */
+	public static function queue_welcome( int $automation_id, int $contact_id, int $attempt = 1 ): void {
+		$args  = array( $automation_id, $contact_id, $attempt );
+		$delay = 1 === $attempt ? 0 : ( $attempt - 1 ) * 5 * MINUTE_IN_SECONDS;
+		if ( function_exists( 'as_schedule_single_action' ) ) {
+			as_schedule_single_action( time() + $delay, self::HOOK_WELCOME, $args, 'emerge-mail' );
+		} else {
+			wp_schedule_single_event( time() + $delay, self::HOOK_WELCOME, $args );
+		}
+	}
+
+	/**
+	 * Enrolls a contact in a "new user registered" automation — Emerge sends
+	 * them the welcome email once. Tried again later while Emerge can't be
+	 * reached.
+	 *
+	 * @param mixed $automation_id
+	 * @param mixed $contact_id
+	 * @param mixed $attempt
+	 */
+	public function enroll_welcome( $automation_id, $contact_id, $attempt = 1 ): void {
+		$automation = $this->automations->find( (int) $automation_id );
+		$contact    = $this->contacts->find( (int) $contact_id );
+		$platform   = self::platform();
+		if ( ! $automation || ! $automation->is_active() || ! $contact || ! $contact->is_mailable() || ! $platform ) {
+			return;
+		}
+
+		$platform_id = $this->sync( $automation, $platform );
+		$result      = is_wp_error( $platform_id )
+			? $platform_id
+			: $platform->enroll_automation(
+				$platform_id,
+				array(
+					array(
+						'email'     => strtolower( $contact->email ),
+						'mergeData' => array(
+							'first_name'   => $contact->first_name,
+							'last_name'    => $contact->last_name,
+							'display_name' => $contact->display_name(),
+						),
+					),
+				)
+			);
+
+		if ( is_wp_error( $result ) && Platform::should_retry_elsewhere( $result ) && (int) $attempt < self::MAX_ATTEMPTS ) {
+			self::queue_welcome( (int) $automation_id, (int) $contact_id, (int) $attempt + 1 );
+		}
+	}
+}

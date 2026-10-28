@@ -76,7 +76,7 @@ final class Bounce_Event {
 		 * } $bounce
 		 */
 		do_action(
-			self::ACTION,
+			self::ACTION, // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- self::ACTION is 'emerge_mail_bounce_received'.
 			array(
 				'email'         => (string) ( $data['email'] ?? '' ),
 				'disposition'   => (string) ( $data['disposition'] ?? '' ),

@@ -144,8 +144,18 @@ class Orchestrator {
 			return new \WP_Error( 'emerge_unknown_connection', __( 'Connection not found.', 'emerge-mail' ) );
 		}
 
+		$message = self::test_message( $to_email, (string) ( $connection['email'] ?? '' ) );
+
+		return $this->try_one( $connection, $message );
+	}
+
+	/**
+	 * The fixed "test email" — shared with the Emerge connection's Send test.
+	 *
+	 * @param string $via Shown in the body: the mailbox (or "your Emerge senders").
+	 */
+	public static function test_message( string $to_email, string $via ): Message {
 		$site_name = trim( (string) get_bloginfo( 'name' ) );
-		$mailbox   = (string) ( $connection['email'] ?? '' );
 
 		$subject = sprintf(
 			/* translators: %s: WordPress site title */
@@ -156,18 +166,16 @@ class Orchestrator {
 		$text = sprintf(
 			/* translators: %s: connected mailbox address */
 			__( "This is a test email sent by Emerge Mail via %s.\n\nIf you received this, mail delivery from your WordPress site is working.", 'emerge-mail' ),
-			$mailbox
+			$via
 		);
 
-		$message = new Message(
+		return new Message(
 			null,
 			array( array( 'email' => $to_email ) ),
 			$subject,
 			'',
 			$text
 		);
-
-		return $this->try_one( $connection, $message );
 	}
 
 	/**

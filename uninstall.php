@@ -23,6 +23,8 @@ foreach (
 		'emerge_mail_rr_cursor',
 		'emerge_mail_usage_last_sent_at',
 		'emerge_mail_webhook_secret',
+		'emerge_mail_platform_enc',
+		'emerge_mail_platform_cursor',
 		// Pre-1.5.0 bare-prefix names (renamed) and older legacy options.
 		'emerge_throttle_bulk',
 		'emerge_ignore_from',
@@ -45,6 +47,7 @@ foreach (
 }
 
 delete_transient( 'emerge_mail_bulk_state' );
+delete_transient( 'emerge_mail_platform_account' );
 
 // Recurring jobs: current `emerge_mail_` hook names, the bare `emerge_` names
 // they replaced in 1.5.0, and the 1.1.0-era prune hook.
@@ -52,6 +55,7 @@ $emerge_hooks = array(
 	'emerge_mail_maintain_tokens',
 	'emerge_mail_usage_report',
 	'emerge_mail_prune_event_log',
+	'emerge_mail_platform_sync',
 	'emerge_maintain_tokens',
 	'emerge_usage_report',
 	'emerge_prune_suppression_log',
@@ -71,4 +75,22 @@ foreach ( array( 'emerge_mail_event_log', 'emerge_suppression_log' ) as $emerge_
 	$emerge_table = $wpdb->prefix . $emerge_suffix;
 	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Uninstall path: $emerge_table is built from $wpdb->prefix + a hard-coded suffix; DROP TABLE is the intent.
 	$wpdb->query( "DROP TABLE IF EXISTS {$emerge_table}" );
+}
+
+// Newsletters & campaigns module (the former Emerge Campaigns plugin, whose
+// data it took over under these names — see includes/class-campaigns-module.php).
+// Its block-editor templates are ordinary posts and are left in place, as
+// Emerge Campaigns' own uninstall did.
+foreach ( array( 'automation_runs', 'automations', 'events', 'recurring_unsubscribes', 'sends', 'bounces', 'campaigns', 'segment_contacts', 'segments', 'contacts' ) as $emerge_suffix ) {
+	$emerge_table = $wpdb->prefix . 'emerge_mail_' . $emerge_suffix;
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Uninstall path: $emerge_table is built from $wpdb->prefix + a hard-coded suffix; DROP TABLE is the intent.
+	$wpdb->query( "DROP TABLE IF EXISTS {$emerge_table}" );
+}
+// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Uninstall cleanup of our own option/transient rows; LIKE pattern bound via prepare.
+$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s", $wpdb->esc_like( 'emerge_mail_campaigns_' ) . '%', $wpdb->esc_like( '_transient_emerge_mail_campaigns_' ) . '%' ) );
+foreach ( array( 'emerge_mail_campaigns_sync_contacts', 'emerge_mail_campaigns_send_batch', 'emerge_mail_campaigns_start_campaign', 'emerge_mail_campaigns_promote_scheduled', 'emerge_mail_campaigns_recurrence_sweep', 'emerge_mail_campaigns_recovery_sweep' ) as $emerge_hook ) {
+	wp_clear_scheduled_hook( $emerge_hook );
+	if ( function_exists( 'as_unschedule_all_actions' ) ) {
+		as_unschedule_all_actions( $emerge_hook, array(), 'emerge-mail' );
+	}
 }

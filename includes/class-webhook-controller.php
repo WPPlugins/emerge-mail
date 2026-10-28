@@ -92,7 +92,7 @@ class Webhook_Controller {
 
 	/**
 	 * Per-site secret embedded in the webhook URL. Lazily generated on first
-	 * read so the URL shown in Email Settings is stable.
+	 * read so the URL shown in Settings is stable.
 	 */
 	public static function secret(): string {
 		$secret = (string) get_option( self::OPTION_SECRET, '' );
@@ -269,10 +269,12 @@ class Webhook_Controller {
 
 	/**
 	 * Record one normalized bounce event and notify downstream consumers.
+	 * Also used for bounces Emerge reports back for mail sent through it
+	 * (Platform_Sync), so both paths produce the same log row and payload.
 	 *
 	 * @param array{email?: string, disposition?: string, message_id?: string, reason?: string, event?: string, mailbox?: string, subject?: string} $event
 	 */
-	private function record_bounce( string $provider, array $event ): bool {
+	public function record_bounce( string $provider, array $event ): bool {
 		$disposition = (string) ( $event['disposition'] ?? '' );
 		$email       = sanitize_email( (string) ( $event['email'] ?? '' ) );
 		if ( '' === $email || ! in_array( $disposition, array( 'hard', 'soft', 'complaint' ), true ) ) {
@@ -309,7 +311,9 @@ class Webhook_Controller {
 		// forwards (DSNs for messages not sent through Emerge Mail) and stray
 		// posts to the webhook URL. Sites that want every reported bounce can
 		// opt back in via the filter.
-		if ( null === $origin ) {
+		// Emerge reports only bounces of email this site sent through it, and
+		// the sent row isn't logged here for those — no correlation needed.
+		if ( null === $origin && empty( $event['verified'] ) ) {
 			/**
 			 * Whether to record a bounce that can't be correlated to a logged
 			 * send. Default false — uncorrelated bounces are dropped.
@@ -336,6 +340,10 @@ class Webhook_Controller {
 			// The caller's correlation token, stored on the send row by
 			// Send_Logger, lives in the row's JSON context.
 			$client_ref = $this->client_ref_from_row( $origin );
+		} elseif ( ! empty( $event['verified'] ) ) {
+			// From Emerge: it kept the subject and the caller's reference.
+			$client_ref = (string) ( $event['client_ref'] ?? '' );
+			$mailbox    = (string) ( $event['mailbox'] ?? '' );
 		} else {
 			$conn = $this->find_connection( $provider, (string) ( $event['mailbox'] ?? '' ) );
 			if ( is_array( $conn ) ) {
@@ -358,7 +366,7 @@ class Webhook_Controller {
 		$context = array(
 			'disposition'    => $disposition,
 			'provider_event' => (string) ( $event['event'] ?? '' ),
-			'correlated'     => is_array( $origin ) || null !== $connection_id,
+			'correlated'     => is_array( $origin ) || null !== $connection_id || ! empty( $event['verified'] ),
 		);
 		if ( '' !== $reason ) {
 			$context['reason'] = $reason;

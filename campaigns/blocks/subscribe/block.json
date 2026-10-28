@@ -1,0 +1,40 @@
+{
+  "$schema": "https://schemas.wp.org/trunk/block.json",
+  "apiVersion": 3,
+  "name": "emerge-campaigns/subscribe",
+  "version": "1.0.0",
+  "title": "Emerge Subscribe",
+  "category": "widgets",
+  "icon": "email",
+  "description": "Email subscription form. Submissions are added to your Emerge Mail contacts.",
+  "keywords": ["subscribe", "newsletter", "email", "form"],
+  "textdomain": "emerge-mail",
+  "supports": {
+    "html": false,
+    "anchor": true,
+    "align": ["wide", "full"]
+  },
+  "attributes": {
+    "heading": {
+      "type": "string",
+      "default": "Subscribe to our newsletter"
+    },
+    "description": {
+      "type": "string",
+      "default": "Get our latest posts in your inbox."
+    },
+    "button": {
+      "type": "string",
+      "default": "Subscribe"
+    },
+    "showName": {
+      "type": "boolean",
+      "default": false
+    },
+    "consent": {
+      "type": "string",
+      "default": ""
+    }
+  },
+  "editorScript": "file:./index.js"
+}

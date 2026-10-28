@@ -1,167 +1,139 @@
-=== Emerge Mail ===
+=== Emerge Mail – SMTP, Newsletters & Email Marketing ===
 Contributors: redigit
-Tags: gmail, oauth, smtp, transactional-email, sendgrid
+Tags: smtp, newsletter, email-marketing, gmail, transactional-email
 Requires at least: 5.9
-Tested up to: 7.1.3
+Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.5.9
+Stable tag: 2.0.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Route wp_mail through Gmail, Microsoft, SendGrid, Mailgun, SES, Brevo, or any SMTP server. OAuth or API key, with failover and bounce tracking.
+Send WordPress email and newsletters through your own Gmail, Microsoft 365, SES or SMTP with a free Emerge account: 300 emails/day, bounces handled.
 
 == Description ==
 
-Emerge Mail replaces SMTP plugins for transactional WordPress email. Connect one or more mail accounts and every `wp_mail()` call your site makes — password resets, comment notifications, WooCommerce receipts, contact-form submissions — is delivered through that account.
+Emerge Mail connects your WordPress site to [Emerge](https://emerge-email.com/), an email platform that sends through the email accounts you already own. Your site's email — password resets, WooCommerce receipts, form notifications — and newsletters to your own contacts go out through your Gmail, Microsoft 365, Amazon SES, SMTP, SendGrid, Mailgun or Brevo account. No shared sending servers, no per-contact pricing.
 
-Seven providers, one unified send path:
+Emerge is a hosted service, so an Emerge account is required to send. It's free for up to 300 emails a day; [paid plans](https://emerge-email.com/pricing) raise the limits. Until you connect, the plugin leaves WordPress's email as it was.
 
-* **Gmail** (OAuth) — sign in to your Google account; no SMTP password needed.
-* **Microsoft 365 / Outlook** (OAuth) — sign in to personal Outlook/Hotmail/Live or Microsoft 365 work/school accounts.
-* **SendGrid** (API key) — paste a v3 API key with Mail Send permission.
-* **Mailgun** (API key) — paste a private API key, sending domain, and pick your region (US or EU).
-* **Amazon SES** (Sigv4) — paste an IAM access key + secret with `ses:SendEmail` permission. No AWS SDK dependency.
-* **Brevo** (API key) — paste a v3 API key.
-* **Generic SMTP** — host + port + encryption + username + password for any SMTP server (your own host, an SES SMTP endpoint, Postmark SMTP, Fastmail, mailcow, etc.).
+= Site email through your own accounts =
 
-Because the From address is your own authenticated mailbox or verified sender, messages benefit from SPF, DKIM, and DMARC alignment that PHP's `mail()` function cannot provide. This typically results in dramatically better inbox placement than default WordPress mail.
+* **Every `wp_mail()` goes out through your senders**, with the SPF, DKIM and DMARC alignment of a real mailbox.
+* **Bounces and spam complaints come back to WordPress** from every sender, Gmail included — no webhooks to set up.
+* **Email is never lost.** If Emerge can't take an email, WordPress's default mail delivers it.
+* **Site email isn't tracked.** Opens and clicks are tracked for campaigns only.
 
-= Know exactly what bounced =
+= Newsletters & campaigns =
 
-Most SMTP plugins send and forget. Emerge Mail closes the loop — it captures **bounces and spam complaints** from your provider and records them right inside WordPress, so you can see which addresses are failing and stop mailing them.
+Formerly the Emerge Campaigns plugin, now built in:
 
-* **Real-time bounce & complaint reporting** for SendGrid, Mailgun, Brevo, and Amazon SES. Paste one webhook URL into your provider's dashboard — Emerge Mail auto-detects which provider sent each event from its payload, so a single endpoint covers them all.
-* **Gmail bounces too.** Gmail can't push webhooks, so Emerge Mail ships a small Google Apps Script that reads "Mail Delivery Subsystem" messages from your mailbox and forwards them to the same endpoint. Setup takes about a minute and installs its own schedule.
-* **Classified automatically** as a hard bounce, soft bounce, or spam complaint, written to the Activity Log, and correlated back to the original message — recipient, subject, mailbox, and From all in one place.
-* **Built for developers.** Every bounce fires an `emerge_mail_bounce_received` action with a clean, uniform payload, so list-hygiene, auto-suppression, or CRM-sync code can react instantly. Set an `X-Emerge-Mail-Ref` header on a send and it's echoed straight back to you on the bounce — on any provider, whether the bounce arrived synchronously at send time or later by webhook.
-* **Optional auto-suppression.** Turn on one checkbox and Emerge Mail stops sending to any address that has hard-bounced or filed a spam complaint — `wp_mail()` returns false and the reason rides the standard `wp_mail_failed` action, so your forms can prompt the user for a working address instead of retrying a dead one.
+* **Contacts from your WordPress audience** — users, commenters, WooCommerce and Easy Digital Downloads customers, Contact Form 7, Gravity Forms, MailPoet and more — synced to Emerge.
+* **Block-editor email templates** with merge tags, and Query Loop blocks for recent posts.
+* **Campaigns and recurring newsletters** to your Emerge segments — schedule, pause and resume.
+* **Automations** that email a segment when a post is published, or welcome each new user.
+* **Subscribe forms** — a shortcode, block or widget, with double opt-in through Emerge.
 
-= Key features =
+= Also included, with or without an account =
 
-* **Seven providers** (above), all sharing the same routing, failover, and From-email overrides.
-* **Multiple connections per site** with automatic failover. Enabled connections are tried in order; if one fails, the next is used, with a 1-hour cooldown on failed connections. Mix-and-match across providers — e.g. SendGrid first, an SMTP fallback, and a Gmail mailbox as the last-resort backup.
-* **Enable / disable per connection**: a checkbox to include or exclude any mailbox from sending — failover and throttle both — without disconnecting it.
-* **Optional throttle**: rotate across all enabled connections instead of always using the first — on every email, or only when emails go out in quick succession (bulk sending).
-* **Per-connection From email override** for verified send-as aliases / verified senders.
-* **Configurable sender defaults**: a custom From name and an opt-in "Reply-To = admin email when sender differs" setting.
-* **Full `wp_mail` compatibility**: To/Cc/Bcc (including from headers), HTML bodies, multipart alternative, attachments, custom headers, RFC 2822 address formats including comma-separated lists and quoted display names, non-UTF-8 charsets.
-* **RFC 2047 encoding** for non-ASCII subjects and display names.
-* **One-click Send test** button per connection.
-* **Email Controls** page: opt-in suppression of WordPress core self-notifications you don't want to receive (comment moderation, automatic updates, new-user registered, etc.) — recorded to the Activity Log instead.
-* **Bounce & complaint tracking** across Gmail, SendGrid, Mailgun, Amazon SES, and Brevo — captured in real time via a single auto-detecting webhook (plus a Gmail Apps Script bridge), classified hard / soft / complaint, correlated to the original send, and exposed to your own code through the `emerge_mail_bounce_received` action.
-* **Activity Log** page: unified record of mail sent through your connections, suppressed notifications, provider send errors, and recipient bounces — with provider, type, and severity filters, Provider / Mailbox / From / Recipient columns, bulk delete, and automatic pruning (30 days by default; hard bounces and complaints kept a year so suppression sticks).
-* **Bounce classification**: provider-specific error patterns map to a unified `send.bounce.*` / `send.error.*` taxonomy so per-recipient bounces are distinguished from transport outages across every provider.
-* **Last-error visibility** per connection and a site-wide admin notice on recent failures.
-* **Automatic hourly token refresh** for OAuth connections (Action Scheduler when available, WP-Cron fallback). API-key connections require no maintenance.
-* **Safe fallback** to default WordPress mail delivery on any failure — the plugin never blocks email.
-* **Extensible via filters**: cooldown, HTTP timeouts, token-refresh timing, MIME output, suppression catalog.
+* **Quiet admin notifications** — stop the WordPress self-notifications you don't want; they're recorded in the Activity Log instead.
+* **Activity Log** of fallbacks, send errors, bounces and suppressed notifications.
+* **For developers** — every bounce fires `emerge_mail_bounce_received`; set an `X-Emerge-Mail-Ref` header on a send and it comes back as `client_ref`.
 
-= How it works =
-
-When you connect an account, the credentials (OAuth tokens, or your API key / SMTP password) are encrypted with a per-site key and stored as a WordPress option. From that point on, your site talks directly to the provider's API or SMTP endpoint; no third party sits in the send path.
-
-The plugin hooks `pre_wp_mail`. If at least one connection is active, the message is routed through it. If the provider returns an error — or if no connections are configured — WordPress's default mail delivery takes over transparently.
-
-= What this is not =
-
-* Not a marketing or bulk email tool. No subscriber lists, no campaigns, no broadcasts. If you also want to send newsletters and automated sequences from WordPress, that's a job for **[Emerge Campaigns](https://wordpress.org/plugins/emerge-campaigns/)** by [Redigit](https://profiles.wordpress.org/redigit/) — it builds contact lists, authors emails in the block editor, and sends through your own mailbox.
-* Not a shared-IP SMTP relay. Each site sends from its own connected accounts.
-* Not a way to spoof arbitrary From addresses. The provider will reject anything that isn't an authorized sender on the connected account.
+Upgrading from Emerge Mail 1.x, or moving from Emerge Campaigns? See the FAQ below.
 
 == Installation ==
 
-1. Upload the `emerge-mail` folder to `/wp-content/plugins/`, or install via the Plugins screen.
-2. Activate the plugin from the Plugins menu.
-3. Click the new **Emerge Mail** top-level item in your WordPress admin sidebar.
-4. Pick a provider and connect:
-   * **Gmail / Microsoft** — click **Connect Gmail** or **Connect Microsoft** and approve the OAuth consent screen.
-   * **SendGrid / Brevo** — paste an API key with Mail Send permission and a verified From email.
-   * **Mailgun** — paste your private API key, a verified sending domain, and pick your region (US or EU).
-   * **Amazon SES** — paste an IAM access key + secret with `ses:SendEmail` permission and the region your SES identity is verified in.
-   * **Generic SMTP** — paste host, port, encryption, username, and password.
-5. Click **Send test** on the new connection row to confirm delivery to your administrator email.
-
-As soon as a connection is active, `wp_mail()` routes through it automatically.
+1. Install **Emerge Mail** from the Plugins screen (or upload the `emerge-mail` folder to `/wp-content/plugins/`) and activate it.
+2. Open **Emerge Mail** in the WordPress admin sidebar.
+3. Click **Connect Emerge**, sign in to (or create) a free Emerge account, and approve the connection.
+4. In Emerge, add a sender — Gmail, Microsoft 365, Amazon SES, SMTP, SendGrid, Mailgun or Brevo.
+5. Back in WordPress, send yourself a test with the send button next to a sender on the **Senders** screen. Every `wp_mail()` now routes through Emerge.
+6. Optional: turn on **Newsletters & campaigns** under **Emerge Mail → Settings**.
 
 == Frequently Asked Questions ==
+
+= Do I need an Emerge account? =
+
+Yes, to send. Emerge does the sending, tracking and bounce handling, and it's free for up to 300 emails a day. Without a connection the plugin doesn't touch your site's email — WordPress delivers it as usual — though admin-notification suppression and the Activity Log still work.
+
+= Does Emerge send through its own servers? =
+
+No. Emerge sends through the sender accounts you connect to it — your Gmail, Microsoft 365, SES, SMTP, SendGrid, Mailgun or Brevo account — so your email keeps your own domain's reputation and authentication.
+
+= What happens when I reach my Emerge plan's daily limit? =
+
+Site email falls back to WordPress's default mail, so password resets and receipts still go out. Campaign emails over the limit are held and sent the next day.
+
+= I used SMTP, Gmail or another provider in Emerge Mail 1.x. What changes? =
+
+Nothing breaks in 2.0: your connections keep sending, and once you connect Emerge they become the fallback. You can't add new ones, and 2.1 removes them — so connect Emerge and add the same accounts as senders there before upgrading to 2.1. A notice on your Dashboard reminds you until you do.
+
+= I use Emerge Campaigns. What happens to it? =
+
+Emerge Campaigns is now part of Emerge Mail. Connect Emerge, then click **Switch to Emerge Mail**: it moves your contacts, segments, templates, campaigns, automations and settings, and deactivates Emerge Campaigns. After that it's safe to delete Emerge Campaigns — your data stays with Emerge Mail, and subscribe forms and links in emails you've already sent keep working.
+
+= Can I stop using Emerge later? =
+
+Yes. Disconnect Emerge any time and WordPress's own mail takes over. Your contacts can be exported from Emerge as a CSV, and your templates and campaigns stay in WordPress.
 
 = Does this work with WooCommerce, Contact Form 7, WPForms, etc.? =
 
 Yes. Anything that uses `wp_mail()` — which is virtually every WordPress plugin that sends email — works without modification.
 
-= Do I need a Google Cloud or Microsoft Azure account? =
+= Can I customize the From name and Reply-To? =
 
-No. Authorization is handled by the Emerge OAuth service. You sign in with your normal Google or Microsoft account; no developer setup is required.
-
-= How are my credentials stored? =
-
-All credentials — OAuth tokens for Gmail and Microsoft, plus API keys and SMTP passwords for SendGrid, Mailgun, Amazon SES, Brevo, and Generic SMTP — are encrypted with a key generated locally on your site on first activation and stored as a WordPress option. They never leave your install. For OAuth, the proxy used during sign-in does not persist tokens.
-
-= What happens when an OAuth access token expires? =
-
-Access tokens expire roughly hourly. The plugin refreshes them automatically — both on a schedule and inline if a send happens to coincide with an expiry. You don't need to do anything. API-key connections (SendGrid, Mailgun, SES, Brevo, SMTP) don't expire — the credentials you paste are used as-is until you rotate them yourself.
-
-= What happens if a provider is unreachable? =
-
-The plugin returns an error from its `pre_wp_mail` hook, which causes WordPress to fall back to its default mail delivery (or to the next available connection if you have failover set up). The failure is recorded in the **Last error** column of the settings page and surfaced as an admin notice for 24 hours.
-
-= Can I send from multiple accounts? =
-
-Yes. Connect as many as you like, mixing providers freely — e.g. a SendGrid account, a Gmail mailbox, and an SMTP server as a last-resort fallback. Enabled connections are tried in failover order; if a send fails (or a connection is in cooldown after a recent error), the plugin automatically falls through to the next enabled connection. Untick a connection's **Enabled** checkbox in the Senders table to take it out of rotation without disconnecting it.
-
-For high-volume sites, turn on **Throttle** in Sender settings to spread sends across all enabled connections instead of always using the first. Choose **Always** to rotate on every email, or **Only when bulk sending** to rotate only when emails go out less than 10 seconds apart — occasional emails then keep using your first connection. Developers can change the 10-second window with the `emerge_mail_bulk_interval` filter.
-
-= Can I override the From email? =
-
-Yes. Enter a different address in the **From email** column on the Senders table. It must be a sender that the provider has authorized for this account — a verified send-as alias for Gmail/Microsoft, a verified sender or domain for SendGrid / Mailgun / Amazon SES / Brevo, or whatever the SMTP server allows. Sends from an unauthorized address will be rejected by the provider.
-
-= Can I customize the From display name? =
-
-Yes. Set it in **Sender settings → From name** on the main settings page. Leave it blank to use your site title as the default.
-
-= Does Emerge Mail track bounces and spam complaints? =
-
-Yes. Open **Emerge Mail → Email Settings → Bounce handling**. For SendGrid, Mailgun, Brevo, and Amazon SES, copy the single webhook URL into your provider's event/webhook settings (SES routes through an SNS topic subscription, which confirms itself automatically). One endpoint serves every provider — Emerge Mail detects which one sent each event from the payload. For Gmail, copy the included Google Apps Script into a new project at script.google.com and run its setup function once; it reads delivery-failure messages from the mailbox and forwards them to the same endpoint on a 15-minute schedule. Every bounce or complaint is classified (hard / soft / complaint) and recorded in the Activity Log, correlated back to the original message.
-
-= Can Emerge Mail stop sending to addresses that keep bouncing? =
-
-Yes — it's opt-in. Tick **Stop sending to addresses that have hard-bounced or filed a spam complaint** under **Email Settings → Bounce handling**. With it on, any `wp_mail()` to a recipient that has a recorded hard bounce or complaint is blocked before it's attempted: `wp_mail()` returns false, and a `WP_Error` with the code `emerge_mail_recipient_suppressed` is passed to WordPress's standard `wp_mail_failed` action so the calling code can read the reason and show it to the user. (See "How do I act on a bounce…" below for the recommended `wp_mail()` pattern.) Soft (temporary) bounces are deliberately not suppressed, so a one-off full mailbox or greylist won't lock anyone out; developers can change the suppressing set with the `emerge_mail_suppression_bounce_types` filter, and the message with `emerge_mail_suppressed_recipient_message`. The list is read live from the Activity Log, where hard bounces and complaints are retained for a year by default (`emerge_mail_bounce_retention_days`) — long after routine log rows are pruned — so suppression persists that long before an address is retried.
+Yes. Set the From name under **Emerge Mail → Senders → Sender settings** (blank uses your site title), and optionally set Reply-To to your admin email. The From address is the Emerge sender's.
 
 = How do I act on a bounce from my own plugin or code? =
 
-Hook the `emerge_mail_bounce_received` action. It fires once per bounce or complaint — whether detected synchronously when the provider rejects a recipient at send time, or later via webhook — with a single, uniform payload: `email`, `disposition` (`hard` / `soft` / `complaint`), `type`, `subject`, `mailbox`, `from`, `provider`, `reason`, `message_id`, `client_ref`, and `source`. To tie a bounce back to your own records, set an `X-Emerge-Mail-Ref` header on the original `wp_mail()` call — its value is echoed back to you as `client_ref`, on every provider.
+Hook the `emerge_mail_bounce_received` action. It fires once per bounce or complaint with a uniform payload: `email`, `disposition` (`hard` / `soft` / `complaint`), `type`, `subject`, `mailbox`, `from`, `provider`, `reason`, `message_id`, `client_ref`, and `source`. To tie a bounce back to your own records, set an `X-Emerge-Mail-Ref` header on the original `wp_mail()` call — its value comes back as `client_ref`.
 
 = Can I suppress noisy WordPress notifications I don't care about? =
 
-Yes. Open **Emerge Mail → Email Controls** and tick the notifications you want stopped. Eight WordPress core admin/editor notifications are listed (comment moderation, new comments, password reset notices, new user registrations, and automatic-update results). Suppressed notifications are recorded in **Emerge Mail → Activity Log** so you still have an audit trail. End-user notifications (password resets, account changes, new-user welcome) are intentionally not listed — users need those.
-
-= Does the plugin read my mailbox? =
-
-No. For Gmail and Microsoft, the OAuth scope requested is sufficient only to send mail. The plugin does not call any read endpoints and cannot access existing messages. For SendGrid, Mailgun, SES, Brevo, and SMTP, the plugin only ever posts outbound messages — it does not request inbox reads, contact-list reads, or any other data from the provider.
+Yes, with or without an Emerge account. Open **Emerge Mail → Settings** and tick the notifications you want stopped. Suppressed notifications are recorded in **Emerge Mail → Activity Log** so you still have an audit trail. End-user notifications (password resets, account changes, new-user welcome) are intentionally not listed — users need those.
 
 = Is `wp_mail` still available to other plugins after activation? =
 
-Yes. `wp_mail` continues to function normally. The plugin only changes how the underlying send is performed; it doesn't change any of `wp_mail`'s public behavior.
-
-= Will the plugin work without an active mailbox connection? =
-
-Yes. `wp_mail` falls through to WordPress's default delivery when no connection is available. The plugin never blocks email.
+Yes. `wp_mail` continues to function normally. The plugin only changes how the underlying send is performed.
 
 = How do I remove all stored data on uninstall? =
 
-Deleting the plugin from the Plugins screen runs `uninstall.php`, which removes every stored connection, all encrypted tokens, the per-site encryption key, sender/control settings, the bounce-webhook secret, the Activity Log table, and all scheduled jobs.
+Deleting the plugin from the Plugins screen runs `uninstall.php`, which removes every stored connection and encrypted credential, the per-site encryption key, the Emerge access key, settings, the Activity Log table, the Newsletters & campaigns tables (contacts, segments, campaigns and their history) and settings, and all scheduled jobs. Email templates are WordPress posts and are left in place. Disconnect Emerge first if you also want the site removed from your Emerge account.
 
 == External services ==
 
-To deliver mail, Emerge Mail can communicate with up to eight external services depending on which providers you connect. By installing and using this plugin you agree to use of these services. Nothing is contacted until you connect at least one provider in the plugin settings — every external call below is gated on the corresponding connection existing.
+Emerge Mail sends through Emerge (1 below). Nothing is contacted until you click **Connect Emerge**. The other services are used only by sites that set up direct connections before version 2.0, for as long as those connections remain (they are removed in 2.1). By installing and using this plugin you agree to use of these services.
 
-= 1. Emerge OAuth service (app.emerge-email.com) =
+= 1. Emerge (app.emerge-email.com) =
 
-**What it is and what it's used for:** A stateless OAuth proxy operated by the plugin author. It exists to broker the OAuth authorization handshake between your WordPress site and Google or Microsoft so the plugin can be authorized to send mail from your mailbox. The proxy holds the OAuth client secrets that Google and Microsoft would otherwise require every site to register individually.
+**What it is and what it's used for:** Emerge, the email platform operated by the plugin author. Only used if you click **Connect Emerge** — your site's email then sends through the senders in your Emerge account, counted against your Emerge plan.
 
 **What data is sent, when:**
 
-* When you click **Connect Gmail** or **Connect Microsoft**, your browser is redirected to `https://app.emerge-email.com/oauth/{provider}/authorize` with a PKCE code challenge and a state token generated by your site. No personal data is sent.
+* When you click **Connect Emerge**, your browser opens `https://app.emerge-email.com/connect/wordpress` with your site's URL and name, a return URL in your WordPress admin, a random state and a PKCE code challenge. You sign in to Emerge (or create an account) and approve the connection there.
+* Your site then posts the one-time code, the PKCE verifier, your site's URL and name, the WordPress admin email address and the plugin version to `https://app.emerge-email.com/api/wp/v1/link` and receives an access key, stored locally, encrypted, in `wp_options`.
+* While connected, each email your site sends is posted to `https://app.emerge-email.com/api/wp/v1/messages` — recipients, subject, body, attachments, From name and your `X-Emerge-Mail-Ref` header if set — so Emerge can deliver it. Emerge keeps a record of each message (recipient, subject, status) as described in its privacy policy. Your site also reads your plan, usage and senders from `https://app.emerge-email.com/api/wp/v1/account` to show them on the Senders screen, and a sender's send-test button posts your admin email address to `https://app.emerge-email.com/api/wp/v1/senders/{id}/test`.
+* Every 10 minutes while connected, your site reads bounces, complaints and unsubscribes for its email and contacts from `https://app.emerge-email.com/api/wp/v1/changes`.
+* If you turn on **Newsletters & campaigns**:
+  * Your contacts — email address, subscription status, first and last name, and tags for where they came from and the segments they're in — are synced to `https://app.emerge-email.com/api/wp/v1/contacts` (a first full sync, then changes every 10 minutes). The Contacts screen reads them back from there, and audience pickers read your segments from `https://app.emerge-email.com/api/wp/v1/segments`.
+  * When a campaign or newsletter sends, its rendered email and the Emerge segment it's addressed to are sent to `https://app.emerge-email.com/api/wp/v1/campaigns`; Emerge picks the recipients, delivers it and records opens, clicks, bounces and unsubscribes, and the plugin reads the campaign's stats back from there.
+  * Automations are created and updated at `https://app.emerge-email.com/api/wp/v1/automations` with their name and email content. When a user registers, their email address and name are sent there to enroll them in a "new user registered" automation; when a post is published, a "new post published" automation's rendered email is sent there as a run.
+  * If you send subscribe-form signups to an Emerge signup form, each signup's email address is posted to `https://app.emerge-email.com/api/wp/v1/forms/{id}/submit`, and Settings reads your forms from `https://app.emerge-email.com/api/wp/v1/forms`.
+  * Emerge acts as your processor for this contact data, under its privacy policy.
+* **Disconnect** (in the plugin or in your Emerge account) revokes the key; after that nothing is sent to Emerge.
+
+**Terms and privacy:**
+
+* Terms of Service: <https://emerge-email.com/terms-of-service>
+* Privacy Policy: <https://emerge-email.com/privacy-policy>
+
+= 2. Emerge OAuth service (app.emerge-email.com) — direct connections made before 2.0 =
+
+**What it is and what it's used for:** A stateless OAuth proxy operated by the plugin author, used only to keep a Gmail or Microsoft mailbox connected that was set up on the site before 2.0. It brokers the OAuth handshake between your WordPress site and Google or Microsoft, holding the OAuth client secrets that Google and Microsoft would otherwise require every site to register individually.
+
+**What data is sent, when:**
+
+* When you reconnect a Gmail or Microsoft mailbox, your browser is redirected to `https://app.emerge-email.com/oauth/{provider}/authorize` with a PKCE code challenge and a state token generated by your site. No personal data is sent.
 * When the provider redirects back, your site posts the authorization code and PKCE verifier to `https://app.emerge-email.com/oauth/{provider}/token` to receive the access and refresh tokens. The tokens are returned directly to your site and stored locally, encrypted, in `wp_options`. The proxy does not persist them.
 * When an access token nears expiry, your site posts the refresh token to `https://app.emerge-email.com/oauth/{provider}/refresh` to obtain a new access token. Again, nothing is persisted on the proxy.
 * No email content, recipient lists, or message metadata is ever sent to the proxy.
@@ -171,9 +143,9 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 * Terms of Service: <https://emerge-email.com/wp-mail/terms-of-service>
 * Privacy Policy: <https://emerge-email.com/wp-mail/privacy-policy>
 
-= 2. Google APIs (Gmail) =
+= 3. Google APIs (Gmail) — direct connections made before 2.0 =
 
-**What it is and what it's used for:** Used only when you connect a Gmail mailbox. Once authorized, the plugin sends every `wp_mail()` message directly to the Gmail API (`gmail.googleapis.com`) from your WordPress site. Periodically the plugin also calls the Google OAuth userinfo endpoint (`www.googleapis.com/oauth2/v2/userinfo`) to verify the access token is still valid.
+**What it is and what it's used for:** Used only by a Gmail mailbox connected on the site before 2.0. While it remains, the plugin sends every `wp_mail()` message directly to the Gmail API (`gmail.googleapis.com`) from your WordPress site. Periodically the plugin also calls the Google OAuth userinfo endpoint (`www.googleapis.com/oauth2/v2/userinfo`) to verify the access token is still valid.
 
 **What data is sent, when:**
 
@@ -186,9 +158,9 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 * Google Privacy Policy: <https://policies.google.com/privacy>
 * Google API Services User Data Policy: <https://developers.google.com/terms/api-services-user-data-policy>
 
-= 3. Microsoft Graph (Outlook / Microsoft 365) =
+= 4. Microsoft Graph (Outlook / Microsoft 365) — direct connections made before 2.0 =
 
-**What it is and what it's used for:** Used only when you connect a Microsoft mailbox. Once authorized, the plugin sends every `wp_mail()` message directly to Microsoft Graph (`graph.microsoft.com`) from your WordPress site. Periodically the plugin also calls Graph's `/me` endpoint to verify the access token is still valid.
+**What it is and what it's used for:** Used only by a Microsoft mailbox connected on the site before 2.0. While it remains, the plugin sends every `wp_mail()` message directly to Microsoft Graph (`graph.microsoft.com`) from your WordPress site. Periodically the plugin also calls Graph's `/me` endpoint to verify the access token is still valid.
 
 **What data is sent, when:**
 
@@ -200,9 +172,9 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 * Microsoft Services Agreement: <https://www.microsoft.com/en/servicesagreement>
 * Microsoft Privacy Statement: <https://privacy.microsoft.com/en-us/privacystatement>
 
-= 4. SendGrid (api.sendgrid.com) =
+= 5. SendGrid (api.sendgrid.com) — direct connections made before 2.0 =
 
-**What it is and what it's used for:** Used only when you add a SendGrid connection. The plugin sends every `wp_mail()` message routed through that connection directly to the SendGrid Mail Send API. The connect-time validation also calls SendGrid's `/v3/user/profile` to confirm the API key works.
+**What it is and what it's used for:** Used only by a SendGrid connection added on the site before 2.0. The plugin sends every `wp_mail()` message routed through that connection directly to the SendGrid Mail Send API. The connect-time validation also calls SendGrid's `/v3/user/profile` to confirm the API key works.
 
 **What data is sent, when:**
 
@@ -214,9 +186,9 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 * SendGrid Terms: <https://www.twilio.com/legal/tos>
 * SendGrid Privacy Statement: <https://www.twilio.com/legal/privacy>
 
-= 5. Mailgun (api.mailgun.net or api.eu.mailgun.net) =
+= 6. Mailgun (api.mailgun.net or api.eu.mailgun.net) — direct connections made before 2.0 =
 
-**What it is and what it's used for:** Used only when you add a Mailgun connection. The plugin sends every `wp_mail()` message routed through that connection directly to the Mailgun Messages API on the region (US or EU) you select at connect time.
+**What it is and what it's used for:** Used only by a Mailgun connection added on the site before 2.0. The plugin sends every `wp_mail()` message routed through that connection directly to the Mailgun Messages API on the region (US or EU) you select at connect time.
 
 **What data is sent, when:**
 
@@ -228,9 +200,9 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 * Mailgun Terms of Service: <https://www.mailgun.com/legal/terms/>
 * Mailgun Privacy Policy: <https://www.mailgun.com/legal/privacy-policy/>
 
-= 6. Amazon SES (email.{region}.amazonaws.com) =
+= 7. Amazon SES (email.{region}.amazonaws.com) — direct connections made before 2.0 =
 
-**What it is and what it's used for:** Used only when you add an Amazon SES connection. The plugin sends every `wp_mail()` message routed through that connection directly to the SES v2 SendEmail API in the AWS region you select at connect time. Requests are signed with AWS Signature V4 using the IAM credentials you provided.
+**What it is and what it's used for:** Used only by an Amazon SES connection added on the site before 2.0. The plugin sends every `wp_mail()` message routed through that connection directly to the SES v2 SendEmail API in the AWS region you select at connect time. Requests are signed with AWS Signature V4 using the IAM credentials you provided.
 
 **What data is sent, when:**
 
@@ -243,9 +215,9 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 * AWS Customer Agreement: <https://aws.amazon.com/agreement/>
 * AWS Privacy Notice: <https://aws.amazon.com/privacy/>
 
-= 7. Brevo (api.brevo.com) =
+= 8. Brevo (api.brevo.com) — direct connections made before 2.0 =
 
-**What it is and what it's used for:** Used only when you add a Brevo connection. The plugin sends every `wp_mail()` message routed through that connection directly to the Brevo Transactional Email API.
+**What it is and what it's used for:** Used only by a Brevo connection added on the site before 2.0. The plugin sends every `wp_mail()` message routed through that connection directly to the Brevo Transactional Email API.
 
 **What data is sent, when:**
 
@@ -257,9 +229,9 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 * Brevo Terms of Use: <https://www.brevo.com/legal/termsofuse/>
 * Brevo Privacy Policy: <https://www.brevo.com/legal/privacypolicy/>
 
-= 8. Your own SMTP server (Generic SMTP) =
+= 9. Your own SMTP server (Generic SMTP) — direct connections made before 2.0 =
 
-**What it is and what it's used for:** Used only when you add a Generic SMTP connection. The plugin opens an SMTP connection to whatever host:port you specify, authenticates with the username and password you provide, and sends `wp_mail()` messages via SMTP. WordPress's bundled PHPMailer library handles the SMTP protocol.
+**What it is and what it's used for:** Used only by a Generic SMTP connection added on the site before 2.0. The plugin opens an SMTP connection to whatever host:port you specify, authenticates with the username and password you provide, and sends `wp_mail()` messages via SMTP. WordPress's bundled PHPMailer library handles the SMTP protocol.
 
 **What data is sent, when:**
 
@@ -270,15 +242,29 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 
 == Screenshots ==
 
-1. Senders table with per-connection Enabled checkbox, per-row From email override, last-error column, Send test and Disconnect actions.
-2. Connect Gmail / Connect Microsoft buttons with provider logos.
-3. Sender settings: From name, Reply-To, Throttle, and From header options.
-4. Email Controls: opt-in suppression of WordPress core admin/editor self-notifications.
-5. Activity Log: suppressed notifications, provider send errors, and recipient bounces in one table with type and severity filters.
-6. Bounce handling: one auto-detecting webhook URL for SendGrid / Mailgun / Brevo / SES, plus the Gmail Apps Script bridge.
-7. Site-wide admin notice surfaced when a connection has failed recently.
+1. Senders: your Emerge account (workspace, plan and usage) and its senders, each with a send-test button.
+2. Connect Emerge: sign in to or create a free Emerge account and approve the connection.
+3. Settings: Newsletters & campaigns, admin-notification suppression, and bounces & complaints.
+4. Campaigns: one-time campaigns and recurring newsletters, sent to Emerge segments.
+5. Contacts: your Emerge contacts, searchable and filterable by status and segment.
+6. Activity Log: fallbacks, send errors, bounces and suppressed notifications, with filters and search.
 
 == Changelog ==
+
+= 2.0.0 =
+Emerge Mail now sends through Emerge — a free account covers up to 300 emails a day — and Emerge Campaigns is built in.
+
+* New: **Connect Emerge.** Your site's email goes out through the senders in your Emerge account (Gmail, Microsoft 365, Amazon SES, SMTP, SendGrid, Mailgun or Brevo). The Senders screen shows your plan, usage and senders, each with its own send-test button. If Emerge can't take an email — plan limit reached, sending paused, no sender yet, or Emerge unreachable — WordPress's default mail delivers it, and the Activity Log records that it did.
+* New: bounces and spam complaints for email Emerge sends come back to WordPress every 10 minutes, from every sender, Gmail included — no webhooks to set up. They're logged in the Activity Log and fired through `emerge_mail_bounce_received`, with your `X-Emerge-Mail-Ref` returned as `client_ref`.
+* New: **Newsletters & campaigns** — formerly the Emerge Campaigns plugin. Once connected, turn it on under Settings: contacts from your site sync to Emerge; block-editor templates; one-time campaigns and recurring newsletters sent to Emerge segments; "new post published" and "new user registered" automations that run in Emerge; subscribe forms and blocks that can send signups to an Emerge signup form with double opt-in; and a Contacts screen listing your Emerge contacts.
+* New: **Switch from Emerge Campaigns.** On sites with the Emerge Campaigns plugin, one click (after connecting Emerge) moves its contacts, segments, templates, campaigns, automations and settings into Emerge Mail and deactivates it; afterwards it's safe to delete. Your subscribe forms and blocks, and the links in emails you've already sent, keep working.
+* Changed: **sending now needs an Emerge account.** Direct connections set up in earlier versions (Gmail, Microsoft, SendGrid, Mailgun, Amazon SES, Brevo, SMTP) keep sending — as the fallback once Emerge is connected, or on their own until it is — but new ones can't be added, and **version 2.1 removes them**. A Dashboard notice says so until you connect.
+* Changed: without an Emerge connection, the plugin doesn't change how WordPress sends email. Admin-notification suppression and the Activity Log work either way.
+* Changed: email Emerge sends is listed in Emerge (Messages) with its delivery status. The Activity Log keeps what only your site knows — fallbacks, send errors, bounces and suppressed notifications — and links to Messages.
+* Changed: Settings has one **Bounces & complaints** section. With Emerge connected, Emerge decides which addresses are suppressed; the "stop sending to undeliverable addresses" option applies to email sent without Emerge. Provider bounce-webhook and Gmail-script setup now lives on the Senders page in Emerge.
+* Removed: the daily usage report the plugin sent to redigit.net.
+* For Emerge Campaigns users: segments are tags on Emerge contacts (the Segments screen is gone; `emerge_campaigns_add_to_segment` and `emerge_campaigns_remove_from_segment` take a tag name as well as a segment id); the subscribe webhook and its API key are gone (use Emerge's contacts API, `POST /api/v1/contacts`, or a webhook-triggered automation in Emerge); opens and clicks are tracked by Emerge (tracking links in emails sent earlier still work but no longer record); sending speed is set in Emerge, replacing the per-minute cap and auto-pause; and the "add new contacts to the current issue when unchanged" newsletter rule is gone.
+* Fix: plain-text emails no longer lose `<https://…>` links — WordPress wraps password-reset links that way, and they were being stripped as if they were HTML tags.
 
 = 1.5.9 =
 * New: Throttle now has two modes — **Always** (rotate on every email, as before) and **Only when bulk sending** (rotate only when emails go out less than 10 seconds apart, so occasional emails keep using the first connection; adjustable with the `emerge_mail_bulk_interval` filter). Existing throttle settings keep the Always behaviour.
@@ -370,6 +356,9 @@ To deliver mail, Emerge Mail can communicate with up to eight external services 
 * Filter hooks for cooldown, HTTP timeouts, token refresh, MIME output, suppression catalog, and log retention.
 
 == Upgrade Notice ==
+
+= 2.0.0 =
+Sending now goes through a free Emerge account (up to 300 emails/day). Existing email connections keep working until 2.1 removes them — connect Emerge and add them as senders there. Emerge Campaigns is built in: connect Emerge, then switch.
 
 = 1.5.9 =
 Adds an "Only when bulk sending" throttle mode. Existing throttle settings are unchanged. No action needed.
