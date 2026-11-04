@@ -9,6 +9,7 @@ use Emerge\Campaigns\Campaigns\Bounce_Repository;
 use Emerge\Campaigns\Campaigns\Campaign;
 use Emerge\Campaigns\Campaigns\Campaign_Manager;
 use Emerge\Campaigns\Campaigns\Campaign_Repository;
+use Emerge\Campaigns\Campaigns\Platform_Status;
 use Emerge\Campaigns\Campaigns\Send_Repository;
 use Emerge\Campaigns\Contacts\Unsubscribe_Repository;
 use Emerge\Campaigns\Plugin;
@@ -94,6 +95,9 @@ class Campaign_Edit_Screen {
 			$newsletter = isset( $_GET['newsletter'] ) ? absint( wp_unslash( (string) $_GET['newsletter'] ) ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 			if ( $newsletter > 0 ) {
 				$return_url = admin_url( 'admin.php?page=' . Admin_Menu::PAGE_CAMPAIGN_EDIT . '&id=' . $newsletter );
+			} elseif ( Admin_Menu::PAGE_CAMPAIGN_EDIT === $origin ) {
+				// From the campaign's own status banner: stay on it.
+				$return_url = admin_url( 'admin.php?page=' . Admin_Menu::PAGE_CAMPAIGN_EDIT . '&id=' . $id );
 			} elseif ( Admin_Menu::PAGE_NEWSLETTERS === $origin ) {
 				$return_url = admin_url( 'admin.php?page=' . Admin_Menu::PAGE_NEWSLETTERS );
 			} else {
@@ -102,12 +106,12 @@ class Campaign_Edit_Screen {
 
 			switch ( $action ) {
 				case 'pause':
-					$this->manager->pause( $id );
-					$this->success( __( 'Campaign paused.', 'emerge-mail' ) );
-					break;
 				case 'resume':
-					$this->manager->resume( $id );
-					$this->success( __( 'Campaign resumed.', 'emerge-mail' ) );
+					$paused = 'pause' === $action;
+					if ( ! $this->pause_in_emerge( $id, $paused ) ) {
+						$paused ? $this->manager->pause( $id ) : $this->manager->resume( $id );
+						$this->success( $paused ? __( 'Campaign paused.', 'emerge-mail' ) : __( 'Campaign resumed.', 'emerge-mail' ) );
+					}
 					break;
 				case 'cancel':
 					$this->manager->cancel( $id );
@@ -131,6 +135,27 @@ class Campaign_Edit_Screen {
 			wp_safe_redirect( $return_url );
 			exit;
 		}
+	}
+
+	/**
+	 * A campaign already handed to Emerge is paused and resumed there.
+	 * Returns false for one still on this site (the local pause applies).
+	 */
+	private function pause_in_emerge( int $id, bool $paused ): bool {
+		$campaign = $this->campaigns->find( $id );
+		if ( ! $campaign || Campaign::STATUS_SENT !== $campaign->status || null === Platform_Status::for_campaign( $campaign ) ) {
+			return false;
+		}
+		$changed = Platform_Status::set_paused( $campaign, $paused );
+		if ( is_wp_error( $changed ) ) {
+			/* translators: %s: error message from Emerge */
+			$this->error( sprintf( __( 'Emerge couldn’t do that: %s', 'emerge-mail' ), $changed->get_error_message() ) );
+		} elseif ( 0 === $changed ) {
+			$this->error( $paused ? __( 'Nothing to pause — Emerge has finished sending this campaign.', 'emerge-mail' ) : __( 'Nothing to resume — this campaign isn’t paused in Emerge.', 'emerge-mail' ) );
+		} else {
+			$this->success( $paused ? __( 'Campaign paused in Emerge.', 'emerge-mail' ) : __( 'Campaign resumed — Emerge carries on sending it.', 'emerge-mail' ) );
+		}
+		return true;
 	}
 
 	private function send_test(): void {
@@ -780,7 +805,14 @@ class Campaign_Edit_Screen {
 			<?php $this->render_issues_list_section( $campaign ); ?>
 		<?php elseif ( $has_send_activity ) : // Issue detail / broadcast: performance + per-recipient activity tabs. ?>
 			<?php $this->render_stats_section( $campaign ); ?>
-			<?php $this->render_activity_section( $campaign ); ?>
+			<?php
+			// Sent through Emerge: the per-recipient lists live on its page in
+			// Emerge (linked from the summary). Campaigns sent from this site
+			// before Emerge keep their own lists here.
+			if ( '' === $campaign->current_platform_id() ) {
+				$this->render_activity_section( $campaign );
+			}
+			?>
 		<?php endif; ?>
 		<?php
 		echo '</div>';
@@ -804,46 +836,74 @@ class Campaign_Edit_Screen {
 		<?php
 	}
 
+	/**
+	 * The campaign's summary. Sent through Emerge, the numbers are Emerge's
+	 * and each links to the matching list on the campaign's page in Emerge,
+	 * which owns the per-recipient detail.
+	 */
 	private function render_stats_section( Campaign $campaign ): void {
-		$s = $this->stats->for_campaign( $campaign->id );
+		$s   = $this->stats->for_campaign( $campaign->id );
+		$url = (string) $s['url'];
+		$in  = static function ( string $status = '' ) use ( $url ): string {
+			if ( '' === $url ) {
+				return '';
+			}
+			return sprintf(
+				' &nbsp;<a href="%s" target="_blank" rel="noopener noreferrer">%s</a>',
+				esc_url( '' !== $status ? add_query_arg( 'status', $status, $url ) : $url ),
+				esc_html__( 'View in Emerge ↗', 'emerge-mail' )
+			);
+		};
+		$bounces = $s['via_emerge'] ? (int) $s['bounced'] : $this->bounces->count_by_campaign( $campaign->id );
+		$rows    = array(
+			array( __( 'Sent', 'emerge-mail' ), sprintf( /* translators: 1: sent, 2: total recipients */ __( '%1$s of %2$s', 'emerge-mail' ), number_format_i18n( $s['sent'] ), number_format_i18n( $s['total'] ) ), '' ),
+		);
+		if ( $s['queued'] > 0 ) {
+			$rows[] = array( __( 'Waiting to send', 'emerge-mail' ), number_format_i18n( $s['queued'] ), 'queued' );
+		}
+		$rows[] = array( __( 'Opened', 'emerge-mail' ), sprintf( '%s · %s%%', number_format_i18n( $s['unique_opens'] ), number_format_i18n( $s['open_rate'], 1 ) ), $s['via_emerge'] ? 'all' : '' );
+		$rows[] = array( __( 'Clicked', 'emerge-mail' ), sprintf( '%s · %s%%', number_format_i18n( $s['unique_clicks'] ), number_format_i18n( $s['click_rate'], 1 ) ), $s['via_emerge'] ? 'all' : '' );
+		$rows[] = array( __( 'Bounced', 'emerge-mail' ), number_format_i18n( $bounces ), $bounces > 0 ? 'bounced' : '' );
+		if ( $s['complained'] > 0 ) {
+			$rows[] = array( __( 'Marked as spam', 'emerge-mail' ), number_format_i18n( $s['complained'] ), 'complained' );
+		}
+		$rows[] = array( __( 'Not sent', 'emerge-mail' ), number_format_i18n( $s['failed'] ), '' );
+		if ( ! $campaign->has_emerge_audience() ) {
+			$rows[] = array( __( 'Unsubscribed', 'emerge-mail' ), number_format_i18n( $s['unique_unsubscribes'] ), '' );
+		}
 		?>
 		<h2 style="margin-top:32px;"><?php esc_html_e( 'Performance', 'emerge-mail' ); ?></h2>
 		<table class="widefat striped" style="max-width:780px;">
 			<tbody>
-				<tr>
-					<th scope="row" style="width:200px;"><?php esc_html_e( 'Sent / total', 'emerge-mail' ); ?></th>
-					<td><strong><?php echo esc_html( (string) $s['sent'] ); ?></strong> / <?php echo esc_html( (string) $s['total'] ); ?></td>
-				</tr>
-				<tr>
-					<th scope="row"><?php esc_html_e( 'Failed', 'emerge-mail' ); ?></th>
-					<td><?php echo esc_html( (string) $s['failed'] ); ?></td>
-				</tr>
-				<tr>
-					<th scope="row"><?php esc_html_e( 'Bounces', 'emerge-mail' ); ?></th>
-					<td><?php echo esc_html( number_format_i18n( $this->bounces->count_by_campaign( $campaign->id ) ) ); ?></td>
-				</tr>
-				<tr>
-					<th scope="row"><?php esc_html_e( 'Opens (unique / total)', 'emerge-mail' ); ?></th>
-					<td>
-						<strong><?php echo esc_html( (string) $s['unique_opens'] ); ?></strong> / <?php echo esc_html( (string) $s['opens'] ); ?>
-						&nbsp;·&nbsp; <?php echo esc_html( number_format_i18n( $s['open_rate'], 1 ) ); ?>%
-					</td>
-				</tr>
-				<tr>
-					<th scope="row"><?php esc_html_e( 'Clicks (unique / total)', 'emerge-mail' ); ?></th>
-					<td>
-						<strong><?php echo esc_html( (string) $s['unique_clicks'] ); ?></strong> / <?php echo esc_html( (string) $s['clicks'] ); ?>
-						&nbsp;·&nbsp; <?php echo esc_html( number_format_i18n( $s['click_rate'], 1 ) ); ?>%
-					</td>
-				</tr>
-				<tr>
-					<th scope="row"><?php esc_html_e( 'Unsubscribes', 'emerge-mail' ); ?></th>
-					<td><?php echo esc_html( (string) $s['unique_unsubscribes'] ); ?></td>
-				</tr>
+				<?php foreach ( $rows as [ $label, $value, $status ] ) : ?>
+					<tr>
+						<th scope="row" style="width:200px;"><?php echo esc_html( $label ); ?></th>
+						<td>
+							<strong><?php echo esc_html( $value ); ?></strong>
+							<?php
+							if ( '' !== $status && $s['via_emerge'] ) {
+								echo $in( 'all' === $status ? '' : $status ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Built from esc_url / esc_html above.
+							}
+							?>
+						</td>
+					</tr>
+				<?php endforeach; ?>
 			</tbody>
 		</table>
 		<p class="description">
-			<?php esc_html_e( 'Open tracking relies on a 1×1 image in the email; clients that block remote images won\'t register as opens. Click rates are based on tracked clicks of any link in the email.', 'emerge-mail' ); ?>
+			<?php
+			if ( $s['via_emerge'] ) {
+				printf(
+					/* translators: %s: link to the campaign in Emerge */
+					esc_html__( 'Live from Emerge, which sends the campaign and records who opened, clicked and bounced — %s for every recipient’s status.', 'emerge-mail' ),
+					'<a href="' . esc_url( $url ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'open it in Emerge', 'emerge-mail' ) . '</a>' // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- esc_url / esc_html applied.
+				);
+			} elseif ( '' !== $campaign->current_platform_id() ) {
+				esc_html_e( 'Couldn’t reach Emerge just now, so these are this site’s own numbers: how many it handed to Emerge. Reload in a minute to try again.', 'emerge-mail' );
+			} else {
+				esc_html_e( 'Opens are counted from a tracking image, so email apps that block images don’t register them.', 'emerge-mail' );
+			}
+			?>
 		</p>
 		<?php
 	}
@@ -889,7 +949,7 @@ class Campaign_Edit_Screen {
 		if ( $campaign && ! $campaign->has_emerge_audience() && ! $is_editable ) {
 			$local = Segment::ID_ALL_CONTACTS === $campaign->segment_id ? null : $this->segments->find( $campaign->segment_id );
 			echo esc_html( $local ? $local->name : __( 'All contacts', 'emerge-mail' ) );
-			echo ' <span class="description">' . esc_html__( '(sent before audiences moved to Emerge)', 'emerge-mail' ) . '</span>';
+			echo ' <span class="description">' . esc_html__( '(this site’s own segment)', 'emerge-mail' ) . '</span>';
 			return;
 		}
 
@@ -897,27 +957,25 @@ class Campaign_Edit_Screen {
 	}
 
 	/**
-	 * Per-issue Activity — a tabbed, per-recipient breakdown that sits below the
-	 * Performance summary on an issue-detail / broadcast page: Failed, Bounces,
-	 * Opens, Clicks, and Unsubscribes. An issue sent through Emerge has no local
-	 * opens or clicks — Emerge records those — so those two tabs give way to a
-	 * link to the issue in Emerge.
+	 * Per-recipient Activity for a campaign sent from this site before
+	 * Emerge — Failed, Bounces, Opens, Clicks and Unsubscribes, from this
+	 * site's own records. (Campaigns sent through Emerge link to its lists
+	 * instead.)
 	 *
 	 * Tabs are toggled client-side (admin-campaign-edit.js); every pane is
 	 * rendered up front, each capped at 100 newest rows.
 	 */
 	private function render_activity_section( Campaign $campaign ): void {
-		$s              = $this->stats->for_campaign( $campaign->id );
-		$via_emerge     = '' !== $campaign->current_platform_id();
-		$failures       = $this->sends->find_failures( $campaign->id, 100 );
-		$opens          = $via_emerge ? array() : $this->events->find_by_campaign( $campaign->id, Event::TYPE_OPEN, 100 );
-		$clicks         = $via_emerge ? array() : $this->events->find_by_campaign( $campaign->id, Event::TYPE_CLICK, 100 );
+		$s            = $this->stats->for_campaign( $campaign->id );
+		$failures     = $this->sends->find_failures( $campaign->id, 100 );
+		$opens        = $this->events->find_by_campaign( $campaign->id, Event::TYPE_OPEN, 100 );
+		$clicks       = $this->events->find_by_campaign( $campaign->id, Event::TYPE_CLICK, 100 );
 		// Unsubscribes are collapsed to unique recipients (a recipient can fire
-		// the event more than once) — the list shows each person once (latest),
-		// and the tab count is unique, matching the Performance table.
-		$unsubscribes   = $this->events->find_unique_recipients_by_campaign( $campaign->id, Event::TYPE_UNSUBSCRIBE, 100 );
-		$bounce_rows    = $this->bounces->find_by_campaign( $campaign->id, 100 );
-		$bounce_count   = $this->bounces->count_by_campaign( $campaign->id );
+		// the event more than once) — each person once (latest), matching the
+		// Performance table.
+		$unsubscribes = $this->events->find_unique_recipients_by_campaign( $campaign->id, Event::TYPE_UNSUBSCRIBE, 100 );
+		$bounce_rows  = $this->bounces->find_by_campaign( $campaign->id, 100 );
+		$bounce_count = $this->bounces->count_by_campaign( $campaign->id );
 
 		$tabs = array(
 			'failed'       => sprintf( /* translators: %s: count */ __( 'Failed (%s)', 'emerge-mail' ), number_format_i18n( $s['failed'] ) ),
@@ -926,14 +984,6 @@ class Campaign_Edit_Screen {
 			'clicks'       => sprintf( /* translators: %s: count */ __( 'Clicks (%s)', 'emerge-mail' ), number_format_i18n( $s['clicks'] ) ),
 			'unsubscribes' => sprintf( /* translators: %s: count */ __( 'Unsubscribes (%s)', 'emerge-mail' ), number_format_i18n( $s['unique_unsubscribes'] ) ),
 		);
-		if ( $via_emerge ) {
-			unset( $tabs['opens'], $tabs['clicks'] );
-		}
-		// Addressed to an Emerge segment: Emerge resolved the recipients and
-		// handles unsubscribes on its own page — only bounces come back here.
-		if ( $campaign->has_emerge_audience() ) {
-			unset( $tabs['failed'], $tabs['unsubscribes'] );
-		}
 		?>
 		<h2 style="margin-top:32px;"><?php esc_html_e( 'Activity', 'emerge-mail' ); ?></h2>
 		<nav class="nav-tab-wrapper emerge-activity-tabs">
@@ -946,21 +996,18 @@ class Campaign_Edit_Screen {
 			<?php endforeach; ?>
 		</nav>
 
-		<?php if ( isset( $tabs['failed'] ) ) : ?>
 		<div class="emerge-activity-pane" data-emerge-pane="failed">
 			<?php $this->render_failed_pane( $campaign, $failures ); ?>
 		</div>
-		<?php endif; ?>
-		<div class="emerge-activity-pane" data-emerge-pane="bounces"<?php echo isset( $tabs['failed'] ) ? ' hidden' : ''; ?>>
+		<div class="emerge-activity-pane" data-emerge-pane="bounces" hidden>
 			<?php $this->render_bounce_table( $bounce_rows ); ?>
 		</div>
-		<?php if ( ! $via_emerge ) : ?>
 		<div class="emerge-activity-pane" data-emerge-pane="opens" hidden>
 			<?php
 			$this->render_event_table(
 				$opens,
 				array( 'recipient' => __( 'Recipient', 'emerge-mail' ), 'occurred_at' => __( 'Opened', 'emerge-mail' ), 'user_agent' => __( 'Client', 'emerge-mail' ) ),
-				__( 'No opens recorded yet. Opens rely on a 1×1 tracking pixel; clients that block remote images never register.', 'emerge-mail' )
+				__( 'No opens recorded.', 'emerge-mail' )
 			);
 			?>
 		</div>
@@ -969,12 +1016,10 @@ class Campaign_Edit_Screen {
 			$this->render_event_table(
 				$clicks,
 				array( 'recipient' => __( 'Recipient', 'emerge-mail' ), 'occurred_at' => __( 'Clicked', 'emerge-mail' ), 'url' => __( 'Link', 'emerge-mail' ) ),
-				__( 'No clicks recorded yet.', 'emerge-mail' )
+				__( 'No clicks recorded.', 'emerge-mail' )
 			);
 			?>
 		</div>
-		<?php endif; ?>
-		<?php if ( isset( $tabs['unsubscribes'] ) ) : ?>
 		<div class="emerge-activity-pane" data-emerge-pane="unsubscribes" hidden>
 			<?php
 			$this->render_event_table(
@@ -984,34 +1029,15 @@ class Campaign_Edit_Screen {
 			);
 			?>
 		</div>
-		<?php endif; ?>
 		<p class="description" style="margin-top:12px;">
 			<?php esc_html_e( 'Each list shows up to the 100 most recent, newest first.', 'emerge-mail' ); ?>
-			<?php
-			$emerge_platform = \Emerge_Mail\Plugin::instance()->platform();
-			if ( $via_emerge && $emerge_platform ) {
-				$emerge_ref  = $campaign->current_platform_id();
-				$emerge_link = str_starts_with( $emerge_ref, \Emerge\Campaigns\Campaigns\Platform_Dispatcher::AUTOMATION_REF )
-					? '/dashboard/automations/' . rawurlencode( substr( $emerge_ref, strlen( \Emerge\Campaigns\Campaigns\Platform_Dispatcher::AUTOMATION_REF ) ) )
-					: '/dashboard/campaigns/' . rawurlencode( $emerge_ref );
-				printf(
-					/* translators: %s: link to the campaign in Emerge */
-					esc_html__( 'Sent through Emerge, which records who opened and clicked — the totals above include them; %s for the per-recipient lists.', 'emerge-mail' ),
-					'<a href="' . esc_url( $emerge_platform->app_url() . $emerge_link ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'see it in Emerge', 'emerge-mail' ) . '</a>'
-				);
-			} else {
-				esc_html_e( 'Open tracking relies on a 1×1 image in the email; clients that block remote images won\'t register as opens.', 'emerge-mail' );
-			}
-			?>
 		</p>
 		<?php
 	}
 
 	/**
 	 * The Bounces tab body: per-recipient bounce log for this issue — recipient,
-	 * type (hard / soft / complaint), and when it was recorded. Populated only
-	 * when a mail plugin reports bounces (see Bounce_Listener); the copy nudges
-	 * toward Emerge Mail when the list is empty.
+	 * type (hard / soft / complaint), and when it was recorded (Bounce_Listener).
 	 *
 	 * @param array<int, array{email:string, type:string, reason:?string, occurred_at:?string}> $rows
 	 */
@@ -1054,7 +1080,7 @@ class Campaign_Edit_Screen {
 	 */
 	private function render_failed_pane( Campaign $campaign, array $failures ): void {
 		if ( empty( $failures ) ) {
-			echo '<p>' . esc_html__( 'No failed sends. Recipients Emerge won’t email (unsubscribed or bounced there) are listed here as skipped, not retried.', 'emerge-mail' ) . '</p>';
+			echo '<p>' . esc_html__( 'No failed sends.', 'emerge-mail' ) . '</p>';
 			return;
 		}
 		?>
@@ -1143,42 +1169,103 @@ class Campaign_Edit_Screen {
 		<?php
 	}
 
+	/**
+	 * The campaign's status — Emerge's own once the campaign is handed over
+	 * (sending at the workspace's speed, held, paused or sent) — with its
+	 * progress, why Emerge paused it, and pause / resume.
+	 */
 	private function render_status_banner( Campaign $campaign ): void {
-		$class = 'notice notice-info';
-		if ( Campaign::STATUS_SENDING === $campaign->status ) {
-			$class = 'notice notice-warning';
-		} elseif ( Campaign::STATUS_FAILED === $campaign->status ) {
-			$class = 'notice notice-error';
-		} elseif ( Campaign::STATUS_SENT === $campaign->status ) {
-			$class = 'notice notice-success';
-		}
+		$view   = Platform_Status::for_campaign( $campaign );
+		$status = Platform_Status::display_status( $campaign, $view );
+		$class  = match ( $status ) {
+			Campaign::STATUS_SENDING, Campaign::STATUS_PAUSED => 'notice notice-warning',
+			Campaign::STATUS_FAILED                           => 'notice notice-error',
+			Campaign::STATUS_SENT                             => 'notice notice-success',
+			default                                           => 'notice notice-info',
+		};
 
-		$progress = '';
-		if ( 0 !== $campaign->total_count ) {
-			// Break opt-out skips out of the raw failed_count so an unsubscribe
-			// doesn't read as a delivery failure. Only query when there's
-			// something failed to break down.
-			$unsubscribed = 0;
-			$failed       = $campaign->failed_count;
-			if ( $campaign->failed_count > 0 ) {
-				$unsubscribed = $this->sends->count_failures( $campaign->id, 'contact_unsubscribed' );
-				$failed       = max( 0, $campaign->failed_count - $unsubscribed );
+		$parts = array();
+		if ( null !== $view ) {
+			$parts[] = sprintf(
+				/* translators: 1: sent, 2: total recipients */
+				__( '%1$s of %2$s sent', 'emerge-mail' ),
+				number_format_i18n( $view['sent'] ),
+				number_format_i18n( $view['total'] )
+			);
+			if ( $view['queued'] > 0 ) {
+				/* translators: %s: recipients still to send */
+				$parts[] = sprintf( __( '%s waiting', 'emerge-mail' ), number_format_i18n( $view['queued'] ) );
 			}
-			$progress = sprintf(
+			if ( $view['bounced'] > 0 ) {
+				/* translators: %s: bounced recipients */
+				$parts[] = sprintf( __( '%s bounced', 'emerge-mail' ), number_format_i18n( $view['bounced'] ) );
+			}
+		} elseif ( Platform_Status::STATUS_HANDED_OVER === $status ) {
+			$parts[] = sprintf(
+				/* translators: %s: recipients handed to Emerge */
+				__( '%s handed to Emerge', 'emerge-mail' ),
+				number_format_i18n( $campaign->sent_count )
+			);
+		} elseif ( 0 !== $campaign->total_count ) {
+			// Still being handed over (or sent before Emerge): this site's count.
+			// Opt-outs are split from the failed count so an unsubscribe doesn't
+			// read as a delivery failure.
+			$unsubscribed = $campaign->failed_count > 0 ? $this->sends->count_failures( $campaign->id, 'contact_unsubscribed' ) : 0;
+			$parts[]      = sprintf(
 				/* translators: 1: sent, 2: total, 3: unsubscribed, 4: failed */
 				__( '%1$d / %2$d sent · %3$d unsubscribed · %4$d failed', 'emerge-mail' ),
 				$campaign->sent_count,
 				$campaign->total_count,
 				$unsubscribed,
-				$failed
+				max( 0, $campaign->failed_count - $unsubscribed )
+			);
+		}
+
+		$note = '';
+		if ( Platform_Status::STATUS_HANDED_OVER === $status ) {
+			$note = __( 'This campaign is with Emerge, but its live status couldn’t be loaded just now. Reload in a minute to try again.', 'emerge-mail' );
+		} elseif ( null !== $view && Campaign::STATUS_SENDING === $status ) {
+			$note = __( 'Emerge is sending it at your workspace’s sending speed.', 'emerge-mail' );
+		} elseif ( null !== $view && Campaign::STATUS_PAUSED === $status ) {
+			$note = '' !== $view['paused_reason']
+				/* translators: %s: why Emerge paused the campaign */
+				? sprintf( __( 'Paused by Emerge: %s', 'emerge-mail' ), $view['paused_reason'] )
+				: __( 'Paused in Emerge.', 'emerge-mail' );
+		} elseif ( null !== $view && Campaign::STATUS_SCHEDULED === $status && null !== $view['scheduled_at'] ) {
+			$when = strtotime( (string) $view['scheduled_at'] );
+			/* translators: %s: date and time */
+			$note = $when ? sprintf( __( 'Emerge sends it on %s.', 'emerge-mail' ), wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $when ) ) : '';
+		}
+
+		$actions = array();
+		if ( null !== $view && in_array( $status, array( Campaign::STATUS_SENDING, Campaign::STATUS_SCHEDULED, Campaign::STATUS_PAUSED ), true ) ) {
+			$action    = Campaign::STATUS_PAUSED === $status ? 'resume' : 'pause';
+			$actions[] = sprintf(
+				'<a href="%s" class="button button-small">%s</a>',
+				esc_url(
+					wp_nonce_url(
+						admin_url( 'admin.php?page=' . Admin_Menu::PAGE_CAMPAIGN_EDIT . '&id=' . $campaign->id . '&emerge_campaigns_action=' . $action . '&campaign=' . $campaign->id ),
+						'emerge_campaigns_action_' . $action . '_' . $campaign->id
+					)
+				),
+				'resume' === $action ? esc_html__( 'Resume', 'emerge-mail' ) : esc_html__( 'Pause', 'emerge-mail' )
+			);
+		}
+		if ( null !== $view && '' !== $view['url'] ) {
+			$actions[] = sprintf(
+				'<a href="%s" class="button button-small" target="_blank" rel="noopener noreferrer">%s</a>',
+				esc_url( $view['url'] ),
+				esc_html__( 'View in Emerge ↗', 'emerge-mail' )
 			);
 		}
 
 		printf(
-			'<div class="%1$s"><p><strong>%2$s</strong>%3$s</p></div>',
+			'<div class="%1$s"><p><strong>%2$s</strong>%3$s%4$s</p>%5$s</div>',
 			esc_attr( $class ),
-			esc_html( sprintf( /* translators: %s: status */ __( 'Status: %s', 'emerge-mail' ), ucfirst( $campaign->status ) ) ),
-			'' !== $progress ? ' &nbsp; · &nbsp; ' . esc_html( $progress ) : ''
+			esc_html( sprintf( /* translators: %s: status */ __( 'Status: %s', 'emerge-mail' ), Platform_Status::label( $status ) ) ),
+			$parts ? ' &nbsp; · &nbsp; ' . esc_html( implode( ' · ', $parts ) ) : '', // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped inline.
+			'' !== $note ? '<br />' . esc_html( $note ) : '', // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped inline.
+			$actions ? '<p>' . implode( ' ', $actions ) . '</p>' : '' // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Each action escaped above.
 		);
 	}
 

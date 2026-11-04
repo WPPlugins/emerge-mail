@@ -6,6 +6,7 @@ use Emerge\Campaigns\Analytics\Stats_Calculator;
 use Emerge\Campaigns\Automations\Automation_Repository;
 use Emerge\Campaigns\Campaigns\Campaign;
 use Emerge\Campaigns\Campaigns\Campaign_Repository;
+use Emerge\Campaigns\Campaigns\Platform_Status;
 use Emerge\Campaigns\Campaigns\Send_Repository;
 use Emerge\Campaigns\Contacts\Unsubscribe_Repository;
 use Emerge\Campaigns\Plugin;
@@ -130,6 +131,8 @@ class Campaigns_List_Table extends \WP_List_Table {
 
 		$this->items = $this->repository->find_many( $args );
 		$total       = $this->repository->count( $args );
+		// Every row's live status from Emerge in one call.
+		Platform_Status::prime( $this->items );
 
 		$this->set_pagination_args(
 			array(
@@ -169,10 +172,32 @@ class Campaigns_List_Table extends \WP_List_Table {
 		}
 		switch ( $column_name ) {
 			case 'status':
-				return esc_html( ucfirst( $item->status ) );
+				return $this->status_cell( $item );
 			case 'cadence':
 				return esc_html( $this->cadence_label( $item ) );
 			case 'progress':
+				$view = Platform_Status::for_campaign( $item );
+				if ( null !== $view ) {
+					$line = sprintf(
+						/* translators: 1: sent, 2: total recipients */
+						esc_html__( '%1$s / %2$s sent', 'emerge-mail' ),
+						number_format_i18n( $view['sent'] ),
+						number_format_i18n( $view['total'] )
+					);
+					if ( $view['sent'] > 0 ) {
+						$line .= ' · ' . sprintf(
+							/* translators: 1: open rate, 2: click rate */
+							esc_html__( '%1$s%% opened · %2$s%% clicked', 'emerge-mail' ),
+							number_format_i18n( $view['open_rate'], 1 ),
+							number_format_i18n( $view['click_rate'], 1 )
+						);
+					}
+					return $line;
+				}
+				if ( Platform_Status::STATUS_HANDED_OVER === Platform_Status::display_status( $item, null ) ) {
+					/* translators: %s: recipients handed to Emerge */
+					return esc_html( sprintf( __( '%s handed to Emerge', 'emerge-mail' ), number_format_i18n( $item->sent_count ) ) );
+				}
 				if ( 0 === $item->total_count ) {
 					return '—';
 				}
@@ -197,6 +222,10 @@ class Campaigns_List_Table extends \WP_List_Table {
 				// Broadcasts only — Newsletters use the series columns below.
 				return esc_html( $item->scheduled_at ?? '—' );
 			case 'finished_at':
+				// Handed to Emerge but not finished there yet: not finished.
+				if ( Campaign::STATUS_SENT !== Platform_Status::display_status( $item, Platform_Status::for_campaign( $item ) ) ) {
+					return '—';
+				}
 				return esc_html( $item->finished_at ?? '—' );
 
 			// Newsletters (hub) — series-wide aggregates across every issue.
@@ -235,10 +264,11 @@ class Campaigns_List_Table extends \WP_List_Table {
 		$actions    = array(
 			'edit' => sprintf( '<a href="%s">%s</a>', esc_url( $edit_url ), esc_html( $edit_label ) ),
 		);
-		if ( Campaign::STATUS_SENDING === $item->status ) {
+		$status = Platform_Status::display_status( $item, Platform_Status::for_campaign( $item ) );
+		if ( Campaign::STATUS_SENDING === $status ) {
 			$actions['pause'] = $this->action_link( 'pause', $item->id, __( 'Pause', 'emerge-mail' ) );
 		}
-		if ( Campaign::STATUS_PAUSED === $item->status ) {
+		if ( Campaign::STATUS_PAUSED === $status ) {
 			$actions['resume'] = $this->action_link( 'resume', $item->id, __( 'Resume', 'emerge-mail' ) );
 		}
 		$actions['duplicate'] = $this->action_link( 'duplicate', $item->id, __( 'Duplicate', 'emerge-mail' ) );
@@ -249,6 +279,23 @@ class Campaigns_List_Table extends \WP_List_Table {
 
 		$main = sprintf( '<strong><a href="%s">%s</a></strong>', esc_url( $edit_url ), esc_html( $item->name ) );
 		return $main . $this->run_of( $item ) . $this->row_actions( $actions );
+	}
+
+	/**
+	 * The row's status — Emerge's once handed over — and, for a campaign
+	 * Emerge paused, why.
+	 */
+	private function status_cell( Campaign $item ): string {
+		$view   = Platform_Status::for_campaign( $item );
+		$status = Platform_Status::display_status( $item, $view );
+		$cell   = esc_html( Platform_Status::label( $status ) );
+		if ( null !== $view && Campaign::STATUS_PAUSED === $status && '' !== $view['paused_reason'] ) {
+			$cell .= '<br /><span class="description">' . esc_html( $view['paused_reason'] ) . '</span>';
+		}
+		if ( null !== $view && '' !== $view['url'] ) {
+			$cell .= sprintf( '<br /><a href="%s" target="_blank" rel="noopener noreferrer">%s</a>', esc_url( $view['url'] ), esc_html__( 'View in Emerge ↗', 'emerge-mail' ) );
+		}
+		return $cell;
 	}
 
 	/** "Run of <automation>" under a campaign an automation sent, linking to it. */

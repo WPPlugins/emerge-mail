@@ -6,6 +6,7 @@ use Emerge\Campaigns\Analytics\Stats_Calculator;
 use Emerge\Campaigns\Campaigns\Bounce_Repository;
 use Emerge\Campaigns\Campaigns\Campaign;
 use Emerge\Campaigns\Campaigns\Campaign_Repository;
+use Emerge\Campaigns\Campaigns\Platform_Status;
 use Emerge\Campaigns\Contacts\Contact;
 use Emerge\Campaigns\Contacts\Contact_Repository;
 use Emerge\Campaigns\Plugin;
@@ -13,7 +14,7 @@ use Emerge\Campaigns\Plugin;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * A WordPress dashboard widget ("Emerge Campaigns") showing the total contact
+ * A WordPress dashboard widget ("Campaigns") showing the total contact
  * count and the performance of the most recent issue (the campaign currently
  * `sending` or most recently `sent`) — the same metrics as an issue's
  * Performance table, with a "View details" link through to that issue.
@@ -73,7 +74,8 @@ class Dashboard_Widget {
 		}
 
 		$s       = $this->stats->for_campaign( $campaign->id );
-		$bounces = $this->bounces->count_by_campaign( $campaign->id );
+		$bounces = $s['via_emerge'] ? (int) $s['bounced'] : $this->bounces->count_by_campaign( $campaign->id );
+		$status  = Platform_Status::display_status( $campaign, Platform_Status::for_campaign( $campaign ) );
 
 		// Match the Contacts list table's default view, which hides suppressed
 		// contacts (orphaned + hard-bounced), so this figure agrees with the
@@ -82,7 +84,7 @@ class Dashboard_Widget {
 			array( 'status_not' => array( Contact::STATUS_ORPHANED, Contact::STATUS_BOUNCED ) )
 		);
 
-		$is_sending = Campaign::STATUS_SENDING === $campaign->status;
+		$is_sending = Campaign::STATUS_SENT !== $status;
 		$when       = $campaign->finished_at ?? $campaign->started_at;
 		?>
 		<p style="margin-top:0; display:flex; align-items:baseline; justify-content:space-between; gap:8px;">
@@ -94,7 +96,7 @@ class Dashboard_Widget {
 		<p style="margin-top:0;">
 			<strong><?php echo esc_html( $campaign->name ); ?></strong><br />
 			<span style="display:inline-block; padding:1px 8px; border-radius:9px; font-size:11px; font-weight:600; color:#fff; background:<?php echo $is_sending ? '#2271b1' : '#3a7d44'; ?>;">
-				<?php echo esc_html( $is_sending ? __( 'Sending', 'emerge-mail' ) : __( 'Sent', 'emerge-mail' ) ); ?>
+				<?php echo esc_html( Platform_Status::label( $status ) ); ?>
 			</span>
 			<?php if ( $when ) : ?>
 				&nbsp;·&nbsp; <span class="description"><?php echo esc_html( $when ); ?></span>
@@ -104,40 +106,39 @@ class Dashboard_Widget {
 		<table class="widefat striped" style="border:0;">
 			<tbody>
 				<tr>
-					<th scope="row" style="width:55%;"><?php esc_html_e( 'Sent / total', 'emerge-mail' ); ?></th>
+					<th scope="row" style="width:55%;"><?php esc_html_e( 'Sent', 'emerge-mail' ); ?></th>
 					<td><strong><?php echo esc_html( number_format_i18n( $s['sent'] ) ); ?></strong> / <?php echo esc_html( number_format_i18n( $s['total'] ) ); ?></td>
 				</tr>
 				<tr>
-					<th scope="row"><?php esc_html_e( 'Failed', 'emerge-mail' ); ?></th>
+					<th scope="row"><?php esc_html_e( 'Not sent', 'emerge-mail' ); ?></th>
 					<td><?php echo esc_html( number_format_i18n( $s['failed'] ) ); ?></td>
 				</tr>
 				<tr>
-					<th scope="row"><?php esc_html_e( 'Bounces', 'emerge-mail' ); ?></th>
+					<th scope="row"><?php esc_html_e( 'Bounced', 'emerge-mail' ); ?></th>
 					<td><?php echo esc_html( number_format_i18n( $bounces ) ); ?></td>
 				</tr>
 				<tr>
-					<th scope="row"><?php esc_html_e( 'Opens (unique / total)', 'emerge-mail' ); ?></th>
-					<td>
-						<strong><?php echo esc_html( number_format_i18n( $s['unique_opens'] ) ); ?></strong> / <?php echo esc_html( number_format_i18n( $s['opens'] ) ); ?>
-						&nbsp;·&nbsp; <?php echo esc_html( number_format_i18n( $s['open_rate'], 1 ) ); ?>%
-					</td>
+					<th scope="row"><?php esc_html_e( 'Opened', 'emerge-mail' ); ?></th>
+					<td><strong><?php echo esc_html( number_format_i18n( $s['unique_opens'] ) ); ?></strong> &nbsp;·&nbsp; <?php echo esc_html( number_format_i18n( $s['open_rate'], 1 ) ); ?>%</td>
 				</tr>
 				<tr>
-					<th scope="row"><?php esc_html_e( 'Clicks (unique / total)', 'emerge-mail' ); ?></th>
-					<td>
-						<strong><?php echo esc_html( number_format_i18n( $s['unique_clicks'] ) ); ?></strong> / <?php echo esc_html( number_format_i18n( $s['clicks'] ) ); ?>
-						&nbsp;·&nbsp; <?php echo esc_html( number_format_i18n( $s['click_rate'], 1 ) ); ?>%
-					</td>
+					<th scope="row"><?php esc_html_e( 'Clicked', 'emerge-mail' ); ?></th>
+					<td><strong><?php echo esc_html( number_format_i18n( $s['unique_clicks'] ) ); ?></strong> &nbsp;·&nbsp; <?php echo esc_html( number_format_i18n( $s['click_rate'], 1 ) ); ?>%</td>
 				</tr>
+				<?php if ( ! $campaign->has_emerge_audience() ) : // Emerge handles those campaigns' unsubscribes. ?>
 				<tr>
 					<th scope="row"><?php esc_html_e( 'Unsubscribes', 'emerge-mail' ); ?></th>
 					<td><?php echo esc_html( number_format_i18n( $s['unique_unsubscribes'] ) ); ?></td>
 				</tr>
+				<?php endif; ?>
 			</tbody>
 		</table>
 
 		<p style="margin-bottom:0;">
 			<a href="<?php echo esc_url( $this->detail_url( $campaign ) ); ?>"><?php esc_html_e( 'View details', 'emerge-mail' ); ?> &rarr;</a>
+			<?php if ( '' !== $s['url'] ) : ?>
+				&nbsp;·&nbsp; <a href="<?php echo esc_url( $s['url'] ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'View in Emerge ↗', 'emerge-mail' ); ?></a>
+			<?php endif; ?>
 		</p>
 		<?php
 	}

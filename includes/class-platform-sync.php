@@ -5,7 +5,7 @@ namespace Emerge_Mail;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Brings back what Emerge recorded (app/api/wp/v1/changes):
+ * Brings back what Emerge recorded (GET /api/v1/changes):
  *  - bounces and complaints of mail this site sent through it — each goes
  *    through Webhook_Controller::record_bounce(), so it lands in the Activity
  *    Log against the original send and fires `emerge_mail_bounce_received`

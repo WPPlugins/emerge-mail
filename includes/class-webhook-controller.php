@@ -18,7 +18,7 @@ defined( 'ABSPATH' ) || exit;
  *     the original send (by provider message id, else by recipient + mailbox),
  *     and
  *   - the `emerge_mail_bounce_received` action for downstream consumers
- *     (e.g. list hygiene / auto-suppression in Emerge Campaigns).
+ *     (e.g. list hygiene / auto-suppression).
  *
  * A bounce is only recorded when it correlates to a logged send — so the Gmail
  * bridge, which forwards every DSN in the mailbox, can't inject bounces for

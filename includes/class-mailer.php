@@ -89,8 +89,8 @@ class Mailer {
 			//
 			//   - Recipient-side bounces (`send.bounce.*`): invalid
 			//     address, mailbox full, user unknown. No transport will
-			//     fix them. Return false so callers (Emerge Campaigns,
-			//     contact-form plugins, etc.) can record the failure.
+			//     fix them. Return false so callers (contact-form
+			//     plugins, etc.) can record the failure.
 			[ $type ] = ( new Bounce_Classifier() )->classify( $result );
 			$is_bounce = str_starts_with( $type, 'send.bounce.' );
 

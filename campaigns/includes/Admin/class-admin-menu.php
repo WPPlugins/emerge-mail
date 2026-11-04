@@ -9,7 +9,7 @@ use Emerge\Campaigns\Plugin;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Registers the top-level Emerge Campaigns admin menu, wires
+ * Registers the Campaigns screens under Emerge Mail's menu, wires
  * action-handlers (add/edit/delete contacts, automations, campaigns) onto admin_init,
  * enqueues CSS/JS only on plugin screens, and renders sub-page bodies by
  * delegating to the appropriate Edit_Screen / List_Table.
@@ -70,7 +70,7 @@ class Admin_Menu {
 		add_action( 'admin_init', array( $this->settings_screen, 'handle_actions' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
 		add_action( 'admin_notices', array( $this, 'platform_notice' ) );
-		// Keep the top-level Emerge Campaigns menu highlighted, and the
+		// Keep Emerge Mail's top-level menu highlighted, and the
 		// appropriate sibling submenu marked current, when on a hidden edit
 		// page (Contacts > Add new etc.).
 		add_filter( 'parent_file', array( $this, 'parent_file_for_edit_screens' ) );
@@ -93,38 +93,24 @@ class Admin_Menu {
 		// breaks WP's hookname lookup in wp-admin/admin.php, producing a
 		// "Sorry, you are not allowed to access this page." error on the
 		// resulting URLs.)
-		add_submenu_page(
-			null,
-			__( 'Edit contact', 'emerge-mail' ),
-			__( 'Edit contact', 'emerge-mail' ),
-			Plugin::CAPABILITY,
-			self::PAGE_CONTACT_EDIT,
-			array( $this, 'render_contact_edit' )
+		$hidden = array(
+			self::PAGE_CONTACT_EDIT       => array( __( 'Edit contact', 'emerge-mail' ), 'render_contact_edit' ),
+			self::PAGE_AUTOMATION_EDIT    => array( __( 'Edit automation', 'emerge-mail' ), 'render_automation_edit' ),
+			self::PAGE_CAMPAIGN_EDIT      => array( __( 'Edit campaign', 'emerge-mail' ), 'render_campaign_edit' ),
+			self::PAGE_NEWSLETTER_ISSUES  => array( __( 'Newsletter issues', 'emerge-mail' ), 'render_newsletter_issues' ),
 		);
-		add_submenu_page(
-			null,
-			__( 'Edit automation', 'emerge-mail' ),
-			__( 'Edit automation', 'emerge-mail' ),
-			Plugin::CAPABILITY,
-			self::PAGE_AUTOMATION_EDIT,
-			array( $this, 'render_automation_edit' )
-		);
-		add_submenu_page(
-			null,
-			__( 'Edit campaign', 'emerge-mail' ),
-			__( 'Edit campaign', 'emerge-mail' ),
-			Plugin::CAPABILITY,
-			self::PAGE_CAMPAIGN_EDIT,
-			array( $this, 'render_campaign_edit' )
-		);
-		add_submenu_page(
-			null,
-			__( 'Newsletter issues', 'emerge-mail' ),
-			__( 'Newsletter issues', 'emerge-mail' ),
-			Plugin::CAPABILITY,
-			self::PAGE_NEWSLETTER_ISSUES,
-			array( $this, 'render_newsletter_issues' )
-		);
+		foreach ( $hidden as $slug => [ $title, $render ] ) {
+			$hook = add_submenu_page( null, $title, $title, Plugin::CAPABILITY, $slug, array( $this, $render ) );
+			if ( $hook ) {
+				// Hidden pages get no <title> from the menu; give each its own.
+				add_action(
+					'load-' . $hook,
+					static function () use ( $title ): void {
+						$GLOBALS['title'] = $title; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- The admin page title global.
+					}
+				);
+			}
+		}
 	}
 
 	/**
@@ -464,7 +450,7 @@ class Admin_Menu {
 			printf(
 				'<a href="%s">%s</a>',
 				esc_url( admin_url( 'admin.php?page=' . self::PAGE_NEWSLETTERS ) ),
-				esc_html__( '← Back to Newsletters', 'emerge-mail' )
+				esc_html__( '← Back to Campaigns', 'emerge-mail' )
 			);
 			echo '</div>';
 			return;

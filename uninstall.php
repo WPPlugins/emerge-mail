@@ -77,10 +77,8 @@ foreach ( array( 'emerge_mail_event_log', 'emerge_suppression_log' ) as $emerge_
 	$wpdb->query( "DROP TABLE IF EXISTS {$emerge_table}" );
 }
 
-// Newsletters & campaigns module (the former Emerge Campaigns plugin, whose
-// data it took over under these names — see includes/class-campaigns-module.php).
-// Its block-editor templates are ordinary posts and are left in place, as
-// Emerge Campaigns' own uninstall did.
+// Newsletters & campaigns module (includes/class-campaigns-module.php). Its
+// block-editor templates are ordinary posts and are left in place.
 foreach ( array( 'automation_runs', 'automations', 'events', 'recurring_unsubscribes', 'sends', 'bounces', 'campaigns', 'segment_contacts', 'segments', 'contacts' ) as $emerge_suffix ) {
 	$emerge_table = $wpdb->prefix . 'emerge_mail_' . $emerge_suffix;
 	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Uninstall path: $emerge_table is built from $wpdb->prefix + a hard-coded suffix; DROP TABLE is the intent.

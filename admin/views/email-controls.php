@@ -3,7 +3,7 @@
  * @var array<int, string> $enabled_keys
  * @var bool               $platform_linked
  * @var bool               $emerge_suppress_bounced
- * @var bool               $emerge_show_bounces  Connected to Emerge, or a direct connection from before 2.0.
+ * @var bool               $emerge_show_bounces  Connected to Emerge, or sending through a direct connection.
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -24,7 +24,7 @@ $emerge_link_kses   = array( 'a' => array( 'href' => array() ) );
 		<?php if ( Emerge_Mail\Campaigns_Module::is_enabled() ) : ?>
 			<input type="hidden" name="mode" value="disable" />
 			<p>
-				<?php esc_html_e( 'On — Contacts, Segments, Templates, Automation, Broadcasts and Newsletters are in the Emerge Mail menu; their settings are below.', 'emerge-mail' ); ?>
+				<?php esc_html_e( 'On — Contacts, Templates, Automation and Campaigns are in the Emerge Mail menu; their settings are below.', 'emerge-mail' ); ?>
 			</p>
 			<?php
 			$emerge_sync = Emerge_Mail\Campaigns_Module::contact_sync_progress();
@@ -45,9 +45,7 @@ $emerge_link_kses   = array( 'a' => array( 'href' => array() ) );
 			<?php /* Newsletters send only through Emerge — they unlock once the site is connected. */ ?>
 			<p class="description">
 				<?php
-				echo Emerge_Mail\Campaigns_Module::legacy_installed()
-					? esc_html__( 'Your Emerge Campaigns contacts, templates and campaigns can move into Emerge Mail. Campaigns now send through Emerge, so connect it first — then switch here.', 'emerge-mail' )
-					: esc_html__( 'Collect contacts from your site, build newsletters in the block editor, and send campaigns and automations through Emerge. Connect a free Emerge account to turn them on.', 'emerge-mail' );
+				esc_html_e( 'Collect contacts from your site, build newsletters in the block editor, and send campaigns and automations through Emerge. Connect a free Emerge account to turn them on.', 'emerge-mail' );
 				?>
 			</p>
 			<p>
@@ -57,18 +55,12 @@ $emerge_link_kses   = array( 'a' => array( 'href' => array() ) );
 			<input type="hidden" name="mode" value="enable" />
 			<p class="description">
 				<?php
-				echo Emerge_Mail\Campaigns_Module::legacy_installed()
-					? esc_html__( 'Moves your Emerge Campaigns contacts, templates and campaigns into Emerge Mail and deactivates the Emerge Campaigns plugin. While your site is connected to Emerge, your contacts’ addresses and subscription status sync to your Emerge account.', 'emerge-mail' )
-					: esc_html__( 'Collect contacts from your site, build newsletters in the block editor, and send campaigns and automations through Emerge. While your site is connected to Emerge, your contacts’ addresses and subscription status sync to your Emerge account.', 'emerge-mail' );
+				esc_html_e( 'Collect contacts from your site, build newsletters in the block editor, and send campaigns and automations through Emerge. While your site is connected to Emerge, your contacts’ addresses and subscription status sync to your Emerge account.', 'emerge-mail' );
 				?>
 			</p>
 			<p>
 				<button type="submit" class="button button-primary">
-					<?php
-					echo Emerge_Mail\Campaigns_Module::legacy_installed()
-						? esc_html__( 'Switch from Emerge Campaigns', 'emerge-mail' )
-						: esc_html__( 'Turn on', 'emerge-mail' );
-					?>
+					<?php esc_html_e( 'Turn on', 'emerge-mail' ); ?>
 				</button>
 			</p>
 		<?php endif; ?>

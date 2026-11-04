@@ -6,6 +6,7 @@ use Emerge\Campaigns\Analytics\Stats_Calculator;
 use Emerge\Campaigns\Campaigns\Bounce_Repository;
 use Emerge\Campaigns\Campaigns\Campaign;
 use Emerge\Campaigns\Campaigns\Campaign_Repository;
+use Emerge\Campaigns\Campaigns\Platform_Status;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -59,6 +60,7 @@ class Newsletter_Issues_List_Table extends \WP_List_Table {
 
 		$this->items = $this->repository->find_series_issues( $this->parent_id, $per_page, $current );
 		$total       = $this->repository->count_series_issues( $this->parent_id );
+		Platform_Status::prime( $this->items );
 
 		$this->set_pagination_args(
 			array(
@@ -77,8 +79,28 @@ class Newsletter_Issues_List_Table extends \WP_List_Table {
 		}
 		switch ( $column_name ) {
 			case 'status':
-				return esc_html( ucfirst( $item->status ) );
+				$view   = Platform_Status::for_campaign( $item );
+				$status = Platform_Status::label( Platform_Status::display_status( $item, $view ) );
+				return null !== $view && '' !== $view['url']
+					? sprintf( '%s<br /><a href="%s" target="_blank" rel="noopener noreferrer">%s</a>', esc_html( $status ), esc_url( $view['url'] ), esc_html__( 'View in Emerge ↗', 'emerge-mail' ) )
+					: esc_html( $status );
 			case 'progress':
+				$view = Platform_Status::for_campaign( $item );
+				if ( null !== $view ) {
+					return sprintf(
+						/* translators: 1: sent, 2: total, 3: bounces, 4: unique opens, 5: unique clicks */
+						esc_html__( '%1$s / %2$s sent · %3$s bounces · %4$s opened · %5$s clicked', 'emerge-mail' ),
+						number_format_i18n( $view['sent'] ),
+						number_format_i18n( $view['total'] ),
+						number_format_i18n( $view['bounced'] ),
+						number_format_i18n( $view['unique_opens'] ),
+						number_format_i18n( $view['unique_clicks'] )
+					);
+				}
+				if ( Platform_Status::STATUS_HANDED_OVER === Platform_Status::display_status( $item, null ) ) {
+					/* translators: %s: recipients handed to Emerge */
+					return esc_html( sprintf( __( '%s handed to Emerge', 'emerge-mail' ), number_format_i18n( $item->sent_count ) ) );
+				}
 				if ( 0 === $item->total_count ) {
 					return '—';
 				}
@@ -134,11 +156,16 @@ class Newsletter_Issues_List_Table extends \WP_List_Table {
 		// An in-flight issue can be paused / stopped; a sent or stopped one is
 		// an immutable log with no actions.
 		$actions = array();
-		if ( Campaign::STATUS_SENDING === $item->status ) {
-			$actions['pause']  = $this->action_link( 'pause', $item->id, __( 'Pause', 'emerge-mail' ) );
-			$actions['cancel'] = $this->action_link( 'cancel', $item->id, __( 'Stop', 'emerge-mail' ), true );
-		} elseif ( Campaign::STATUS_PAUSED === $item->status ) {
+		// One Emerge is sending (or paused) is paused / resumed there; Stop
+		// applies only while it's still being handed over from this site.
+		$status   = Platform_Status::display_status( $item, Platform_Status::for_campaign( $item ) );
+		$is_local = ! $item->is_terminal();
+		if ( Campaign::STATUS_SENDING === $status ) {
+			$actions['pause'] = $this->action_link( 'pause', $item->id, __( 'Pause', 'emerge-mail' ) );
+		} elseif ( Campaign::STATUS_PAUSED === $status ) {
 			$actions['resume'] = $this->action_link( 'resume', $item->id, __( 'Resume', 'emerge-mail' ) );
+		}
+		if ( $is_local && in_array( $status, array( Campaign::STATUS_SENDING, Campaign::STATUS_PAUSED ), true ) ) {
 			$actions['cancel'] = $this->action_link( 'cancel', $item->id, __( 'Stop', 'emerge-mail' ), true );
 		}
 

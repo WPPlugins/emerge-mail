@@ -96,9 +96,9 @@ class OAuth_Client {
 		}
 
 		$store = new Connection_Store( $this->settings );
-		// Since 2.0 direct connections can only be renewed, not added (2.1
-		// removes them): signing in again to a mailbox that's already
-		// connected refreshes it; any other account goes through Emerge.
+		// Direct connections can only be renewed, not added: signing in again
+		// to a mailbox that's already connected refreshes it; any other
+		// account goes through Emerge.
 		$known = false;
 		foreach ( $store->all() as $conn ) {
 			if ( ( $conn['provider'] ?? '' ) === ( $tokens['provider'] ?? '' ) && strtolower( (string) ( $conn['email'] ?? '' ) ) === strtolower( (string) ( $tokens['email'] ?? '' ) ) ) {

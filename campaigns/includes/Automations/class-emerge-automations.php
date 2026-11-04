@@ -102,7 +102,49 @@ final class Emerge_Automations {
 		}
 
 		$result = $platform->upsert_automation( $payload );
-		return is_wp_error( $result ) ? $result : (string) ( $result['id'] ?? '' );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+		$platform_id = (string) ( $result['id'] ?? '' );
+		self::remember( $automation->id, $platform_id );
+		return $platform_id;
+	}
+
+	/** Option mapping each automation to its Emerge automation's id. */
+	private const OPTION_IDS = 'emerge_mail_campaigns_automation_ids';
+
+	private static function remember( int $automation_id, string $platform_id ): void {
+		$ids = (array) get_option( self::OPTION_IDS, array() );
+		if ( '' !== $platform_id && ( $ids[ $automation_id ] ?? '' ) !== $platform_id ) {
+			$ids[ $automation_id ] = $platform_id;
+			update_option( self::OPTION_IDS, $ids, false );
+		}
+	}
+
+	/**
+	 * The automation as Emerge sees it — `status`, `stats` (enrolled, sent,
+	 * uniqueOpens, uniqueClicks, runs) and `url` — cached for a minute; null
+	 * before it first syncs, or while Emerge can't be reached.
+	 *
+	 * @return array<string, mixed>|null
+	 */
+	public static function summary( int $automation_id ): ?array {
+		$platform_id = (string) ( ( (array) get_option( self::OPTION_IDS, array() ) )[ $automation_id ] ?? '' );
+		$platform    = self::platform();
+		if ( '' === $platform_id || ! $platform ) {
+			return null;
+		}
+		$key    = 'emerge_mail_campaigns_astatus_' . md5( $platform_id );
+		$cached = get_transient( $key );
+		if ( is_array( $cached ) ) {
+			return $cached;
+		}
+		$summary = $platform->automation( $platform_id );
+		if ( is_wp_error( $summary ) ) {
+			return null;
+		}
+		set_transient( $key, $summary, MINUTE_IN_SECONDS );
+		return $summary;
 	}
 
 	/**

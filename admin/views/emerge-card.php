@@ -75,8 +75,21 @@ $emerge_fmt = static fn( $n ) => null === $n ? __( 'Unlimited', 'emerge-mail' ) 
 					</td>
 				</tr>
 				<tr>
-					<th scope="row"><?php esc_html_e( 'Sent today', 'emerge-mail' ); ?></th>
-					<td><?php echo esc_html( number_format_i18n( (int) ( $emerge_usage['today'] ?? 0 ) ) . ' / ' . $emerge_fmt( $emerge_usage['dailyLimit'] ?? null ) ); ?></td>
+					<th scope="row"><?php esc_html_e( 'Last 24 hours', 'emerge-mail' ); ?></th>
+					<td>
+						<?php echo esc_html( number_format_i18n( (int) ( $emerge_usage['today'] ?? 0 ) ) . ' / ' . $emerge_fmt( $emerge_usage['dailyLimit'] ?? null ) ); ?>
+						<?php if ( isset( $emerge_usage['campaignDailyLimit'] ) ) : ?>
+							<p class="description">
+								<?php
+								printf(
+									/* translators: %s: number of emails campaigns may send in 24 hours */
+									esc_html__( 'Campaigns can use %s — the rest is kept for site email and automations.', 'emerge-mail' ),
+									esc_html( number_format_i18n( (int) $emerge_usage['campaignDailyLimit'] ) )
+								);
+								?>
+							</p>
+						<?php endif; ?>
+					</td>
 				</tr>
 				<tr>
 					<th scope="row"><?php esc_html_e( 'This month', 'emerge-mail' ); ?></th>
@@ -89,7 +102,7 @@ $emerge_fmt = static fn( $n ) => null === $n ? __( 'Unlimited', 'emerge-mail' ) 
 		<a href="<?php echo esc_url( $emerge_refresh_url ); ?>"><?php echo null === $platform_account ? esc_html__( 'Try again', 'emerge-mail' ) : esc_html__( 'Refresh', 'emerge-mail' ); ?></a>
 		&nbsp;|&nbsp;
 		<a href="<?php echo esc_url( $emerge_disconnect_url ); ?>" class="emerge-card-danger"
-			onclick="return window.confirm( '<?php echo esc_js( __( 'Disconnect Emerge? Your site’s email goes back to WordPress’s default mail (or any earlier connections, until Emerge Mail 2.1).', 'emerge-mail' ) ); ?>' );">
+			onclick="return window.confirm( '<?php echo esc_js( __( 'Disconnect Emerge? Your site’s email goes back to WordPress’s default mail.', 'emerge-mail' ) ); ?>' );">
 			<?php esc_html_e( 'Disconnect', 'emerge-mail' ); ?>
 		</a>
 	</p>

@@ -6,7 +6,7 @@ defined( 'ABSPATH' ) || exit;
 
 /**
  * This site as a client of an Emerge account (app.emerge-email.com,
- * app/api/wp/v1 there). Nothing here runs until an admin clicks "Connect
+ * its public API, /api/v1). Nothing here runs until an admin clicks "Connect
  * Emerge" — no request leaves the site before that.
  *
  * Linking is an authorization-code flow with PKCE: connect_url() opens the
@@ -30,7 +30,7 @@ class Platform {
 	private const SESSION_PREFIX  = 'emerge_mail_link_';
 	private const ACCOUNT_CACHE   = 'emerge_mail_platform_account';
 	private const ACCOUNT_TTL     = 5 * MINUTE_IN_SECONDS;
-	// Matches the platform's per-request attachment cap (app/api/wp/v1/messages).
+	// Matches the platform's per-request attachment cap (lib/transactional-send.ts).
 	private const MAX_ATTACHMENT_BYTES = 15 * MB_IN_BYTES;
 
 	public function __construct(
@@ -84,7 +84,12 @@ class Platform {
 	 * different address than the browser does.
 	 */
 	private function api_url(): string {
-		return rtrim( (string) apply_filters( 'emerge_mail_platform_api_url', $this->app_url() ), '/' ) . '/api/wp/v1';
+		return $this->api_base() . '/api/v1';
+	}
+
+	/** The API's origin, before any /api/… path. */
+	private function api_base(): string {
+		return rtrim( (string) apply_filters( 'emerge_mail_platform_api_url', $this->app_url() ), '/' );
 	}
 
 	/**
@@ -144,7 +149,7 @@ class Platform {
 
 		$result = $this->request(
 			'POST',
-			'/link',
+			'/link/wordpress',
 			array(
 				'code'          => $code,
 				'verifier'      => $verifier,
@@ -193,7 +198,7 @@ class Platform {
 	// ---- account ------------------------------------------------------------------
 
 	/**
-	 * The linked workspace's plan, usage and senders (app/api/wp/v1/account),
+	 * The linked workspace's plan, usage and senders (GET /api/v1/account),
 	 * cached for a few minutes. Null when unlinked or Emerge is unreachable.
 	 *
 	 * @return array<string, mixed>|null
@@ -234,7 +239,7 @@ class Platform {
 
 	/**
 	 * What Emerge recorded about this site's mail since `$cursor`
-	 * (app/api/wp/v1/changes): `bounces` plus the next `cursor` and `more`.
+	 * (GET /api/v1/changes): `bounces` plus the next `cursor` and `more`.
 	 *
 	 * @return array<string, mixed>|\WP_Error
 	 */
@@ -303,12 +308,25 @@ class Platform {
 	}
 
 	/**
-	 * A campaign's status and live stats.
+	 * Several campaigns' status and live stats in one call (up to 100 ids) —
+	 * `[ [ 'id', 'status', 'pausedReason', 'scheduledAt', 'sentAt', 'stats', 'url' ], … ]`.
+	 * Ids Emerge doesn't know for this site are left out.
+	 *
+	 * @param array<int, string> $campaign_ids
+	 * @return array<int, array<string, mixed>>|\WP_Error
+	 */
+	public function campaigns( array $campaign_ids ) {
+		$result = $this->request( 'GET', '/campaigns?ids=' . rawurlencode( implode( ',', $campaign_ids ) ), null, true, 10 );
+		return is_wp_error( $result ) ? $result : array_values( (array) ( $result['campaigns'] ?? array() ) );
+	}
+
+	/**
+	 * The workspace's contact counts — `[ 'total', 'byStatus' => [ 'subscribed' => …, … ] ]`.
 	 *
 	 * @return array<string, mixed>|\WP_Error
 	 */
-	public function campaign( string $campaign_id ) {
-		return $this->request( 'GET', '/campaigns/' . rawurlencode( $campaign_id ), null, true, 15 );
+	public function contact_counts() {
+		return $this->request( 'GET', '/contacts/summary', null, true, 15 );
 	}
 
 	/**
@@ -349,18 +367,6 @@ class Platform {
 	public function test_sender( string $sender_id, string $to ) {
 		$result = $this->request( 'POST', '/senders/' . rawurlencode( $sender_id ) . '/test', array( 'to' => $to ), true, 45 );
 		return is_wp_error( $result ) ? $result : (string) ( $result['providerMessageId'] ?? '' );
-	}
-
-	/**
-	 * A page of the workspace's contacts — `q`, `status`, `segment`, `page` —
-	 * as `[ 'contacts' => [...], 'total', 'page', 'pageSize' ]`.
-	 *
-	 * @param array<string, string|int> $query
-	 * @return array<string, mixed>|\WP_Error
-	 */
-	public function contacts( array $query = array() ) {
-		$query = array_filter( $query, static fn( $v ): bool => '' !== (string) $v );
-		return $this->request( 'GET', '/contacts' . ( $query ? '?' . http_build_query( $query ) : '' ), null, true, 15 );
 	}
 
 	/**
@@ -492,9 +498,11 @@ class Platform {
 			$reply_to = sanitize_email( (string) get_option( 'admin_email' ) );
 		}
 
+		// Emerge's one transactional endpoint, shared with its public send
+		// API; a linked site may use it on any plan.
 		return $this->request(
 			'POST',
-			'/messages',
+			'/send',
 			array(
 				'to'          => $to,
 				'cc'          => array_values( array_map( static fn( $r ) => (string) ( $r['email'] ?? '' ), $message->cc ) ),
@@ -548,7 +556,9 @@ class Platform {
 			$args['body']                    = wp_json_encode( $body );
 		}
 
-		$response = wp_remote_request( $this->api_url() . $path, $args );
+		// Every path is under Emerge's public API, /api/v1.
+		$url      = $this->api_url() . $path;
+		$response = wp_remote_request( $url, $args );
 		if ( is_wp_error( $response ) ) {
 			return new \WP_Error(
 				'emerge_platform_unreachable',

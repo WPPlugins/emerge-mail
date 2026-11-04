@@ -11,7 +11,7 @@ defined( 'ABSPATH' ) || exit;
  * templates with the standard WordPress block editor.
  *
  * The CPT is hidden from the main admin menu (`show_in_menu` => false) and
- * surfaced under the Emerge Campaigns top-level menu via a manual submenu
+ * surfaced under Emerge Mail's top-level menu via a manual submenu
  * entry pointing at `edit.php?post_type=emerge_campaigns_tpl`. That gives us the
  * full out-of-the-box CPT admin (list table, block editor, revisions)
  * without writing a custom list-table class.

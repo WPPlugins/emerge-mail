@@ -18,7 +18,7 @@ defined( 'ABSPATH' ) || exit;
  *   - A "Send test" side meta box with a button that renders the template
  *     with stub merge data and wp_mails it to the current admin's email.
  *   - A merge-tag cheat-sheet meta box (clickable to copy to clipboard).
- *   - A `?page=` submenu entry under "Emerge Campaigns" linking to the
+ *   - A `?page=` submenu entry under "Emerge Mail" linking to the
  *     standard CPT list (`edit.php?post_type=ec_template`).
  *
  * Save logic for the subject / preheader fields runs on `save_post_{cpt}`.

@@ -2,11 +2,17 @@
 
 namespace Emerge\Campaigns\Analytics;
 
+use Emerge\Campaigns\Campaigns\Campaign_Repository;
+use Emerge\Campaigns\Campaigns\Platform_Status;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Aggregations over `ec_events` + `ec_sends` for the per-campaign and
- * per-contact dashboards.
+ * Campaign numbers for the plugin's summaries. Sent through Emerge, a
+ * campaign's progress, opens and clicks come from Emerge (Platform_Status);
+ * this site's own events — unsubscribes through its preference center, and
+ * opens/clicks of campaigns sent before Emerge — are counted from
+ * `emerge_mail_events`.
  *
  * Numbers are computed on demand rather than denormalised; for v1
  * volumes the queries are cheap enough (single-table COUNTs against
@@ -16,19 +22,10 @@ defined( 'ABSPATH' ) || exit;
 class Stats_Calculator {
 
 	/**
-	 * @return array{
-	 *   total: int,
-	 *   sent: int,
-	 *   failed: int,
-	 *   opens: int,
-	 *   unique_opens: int,
-	 *   clicks: int,
-	 *   unique_clicks: int,
-	 *   unsubscribes: int,
-	 *   unique_unsubscribes: int,
-	 *   open_rate: float,
-	 *   click_rate: float
-	 * }
+	 * One campaign's numbers — Emerge's when it was sent through Emerge
+	 * (with_emerge()), plus this site's unsubscribe events.
+	 *
+	 * @return array{total: int, sent: int, failed: int, queued: int, bounced: int, complained: int, opens: int, unique_opens: int, clicks: int, unique_clicks: int, unsubscribes: int, unique_unsubscribes: int, open_rate: float, click_rate: float, via_emerge: bool, url: string}
 	 */
 	public function for_campaign( int $campaign_id ): array {
 		global $wpdb;
@@ -61,29 +58,63 @@ class Stats_Calculator {
 			);
 		}
 
-		// Sent through Emerge: its opens and clicks are recorded there.
-		$platform = self::platform_counts( array( $campaign_id ) );
-
-		$sent          = (int) $campaign_row['sent_count'];
-		$unique_opens  = (int) ( $by_type[ Event::TYPE_OPEN ]['uniq'] ?? 0 ) + $platform['unique_opens'];
-		$unique_clicks = (int) ( $by_type[ Event::TYPE_CLICK ]['uniq'] ?? 0 ) + $platform['unique_clicks'];
-
-		return array(
+		$local = array(
 			'total'         => (int) $campaign_row['total_count'],
-			'sent'          => $sent,
+			'sent'          => (int) $campaign_row['sent_count'],
 			'failed'        => (int) $campaign_row['failed_count'],
-			'opens'         => (int) ( $by_type[ Event::TYPE_OPEN ]['total'] ?? 0 ) + $platform['unique_opens'],
-			'unique_opens'  => $unique_opens,
-			'clicks'        => (int) ( $by_type[ Event::TYPE_CLICK ]['total'] ?? 0 ) + $platform['unique_clicks'],
-			'unique_clicks' => $unique_clicks,
-			// Total = every unsubscribe event; unique = distinct recipients. An
-			// unsubscribe is a state, not a repeatable action, so the UI counts
-			// unique people (a recipient can fire the event more than once).
-			'unsubscribes'        => (int) ( $by_type[ Event::TYPE_UNSUBSCRIBE ]['total'] ?? 0 ),
-			'unique_unsubscribes' => (int) ( $by_type[ Event::TYPE_UNSUBSCRIBE ]['uniq'] ?? 0 ),
-			'open_rate'     => $sent > 0 ? round( $unique_opens / $sent * 100, 1 ) : 0.0,
-			'click_rate'    => $sent > 0 ? round( $unique_clicks / $sent * 100, 1 ) : 0.0,
+			'opens'         => (int) ( $by_type[ Event::TYPE_OPEN ]['total'] ?? 0 ),
+			'unique_opens'  => (int) ( $by_type[ Event::TYPE_OPEN ]['uniq'] ?? 0 ),
+			'clicks'        => (int) ( $by_type[ Event::TYPE_CLICK ]['total'] ?? 0 ),
+			'unique_clicks' => (int) ( $by_type[ Event::TYPE_CLICK ]['uniq'] ?? 0 ),
 		);
+		$campaign = ( new Campaign_Repository() )->find( $campaign_id );
+		$stats    = self::with_emerge( $local, $campaign ? Platform_Status::for_campaign( $campaign ) : null );
+
+		// Total = every unsubscribe event; unique = distinct recipients. An
+		// unsubscribe is a state, not a repeatable action, so the UI counts
+		// unique people (a recipient can fire the event more than once).
+		$stats['unsubscribes']        = (int) ( $by_type[ Event::TYPE_UNSUBSCRIBE ]['total'] ?? 0 );
+		$stats['unique_unsubscribes'] = (int) ( $by_type[ Event::TYPE_UNSUBSCRIBE ]['uniq'] ?? 0 );
+		return $stats;
+	}
+
+	/**
+	 * Fold Emerge's numbers into this site's. Sent through Emerge, the
+	 * campaign's real progress — sent, still queued, bounced — and its opens
+	 * and clicks are Emerge's; this site only adds the recipients it didn't
+	 * hand over (unsubscribed or invalid here) to the failed count.
+	 *
+	 * @param array<string, int>        $local
+	 * @param array<string, mixed>|null $emerge Platform_Status view.
+	 * @return array<string, mixed>
+	 */
+	private static function with_emerge( array $local, ?array $emerge ): array {
+		$stats = $local + array(
+			'queued'     => 0,
+			'bounced'    => 0,
+			'complained' => 0,
+			'via_emerge' => false,
+			'url'        => '',
+		);
+		if ( null !== $emerge ) {
+			$stats['via_emerge']    = true;
+			$stats['url']           = (string) $emerge['url'];
+			$stats['total']         = (int) $emerge['total'] + $local['failed'];
+			$stats['sent']          = (int) $emerge['sent'];
+			$stats['queued']        = (int) $emerge['queued'];
+			$stats['failed']        = $local['failed'] + (int) $emerge['failed'] + (int) $emerge['skipped'];
+			$stats['bounced']       = (int) $emerge['bounced'];
+			$stats['complained']    = (int) $emerge['complained'];
+			// Emerge counts each recipient once.
+			$stats['opens']         = $local['opens'] + (int) $emerge['unique_opens'];
+			$stats['unique_opens']  = $local['unique_opens'] + (int) $emerge['unique_opens'];
+			$stats['clicks']        = $local['clicks'] + (int) $emerge['unique_clicks'];
+			$stats['unique_clicks'] = $local['unique_clicks'] + (int) $emerge['unique_clicks'];
+		}
+		$sent                = (int) $stats['sent'];
+		$stats['open_rate']  = $sent > 0 ? round( $stats['unique_opens'] / $sent * 100, 1 ) : 0.0;
+		$stats['click_rate'] = $sent > 0 ? round( $stats['unique_clicks'] / $sent * 100, 1 ) : 0.0;
+		return $stats;
 	}
 
 	/**
@@ -95,7 +126,7 @@ class Stats_Calculator {
 	 * events across every campaign in the series. Rates use the series-wide
 	 * sent total as the denominator.
 	 *
-	 * @return array{issues:int, total:int, sent:int, failed:int, first_sent:?string, last_sent:?string, opens:int, unique_opens:int, clicks:int, unique_clicks:int, open_rate:float, click_rate:float}
+	 * @return array{issues:int, total:int, sent:int, failed:int, queued:int, bounced:int, complained:int, first_sent:?string, last_sent:?string, opens:int, unique_opens:int, clicks:int, unique_clicks:int, open_rate:float, click_rate:float, via_emerge:bool, url:string}
 	 */
 	public function for_series( int $parent_id ): array {
 		global $wpdb;
@@ -124,73 +155,26 @@ class Stats_Calculator {
 
 		$series_ids_sql = "SELECT id FROM {$campaigns} WHERE id = %d OR parent_campaign_id = %d"; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $campaigns is $wpdb->prefix + literal suffix.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $series_ids_sql built immediately above with %d placeholders only; values bound via prepare.
-		$platform = self::platform_counts( array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( $series_ids_sql, $parent_id, $parent_id ) ) ) );
+		$series_ids = array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( $series_ids_sql, $parent_id, $parent_id ) ) );
+		$repository = new Campaign_Repository();
+		$series     = array_values( array_filter( array_map( array( $repository, 'find' ), $series_ids ) ) );
 
-		$sent          = (int) $row['sent'];
-		$unique_opens  = (int) ( $by_type[ Event::TYPE_OPEN ]['uniq'] ?? 0 ) + $platform['unique_opens'];
-		$unique_clicks = (int) ( $by_type[ Event::TYPE_CLICK ]['uniq'] ?? 0 ) + $platform['unique_clicks'];
-
-		return array(
-			'issues'        => (int) $row['issues'],
-			'total'         => (int) $row['total'],
-			'sent'          => $sent,
-			'failed'        => (int) $row['failed'],
-			'first_sent'    => $row['first_sent'] ?: null,
-			'last_sent'     => $row['last_sent'] ?: null,
-			'opens'         => (int) ( $by_type[ Event::TYPE_OPEN ]['total'] ?? 0 ) + $platform['unique_opens'],
-			'unique_opens'  => $unique_opens,
-			'clicks'        => (int) ( $by_type[ Event::TYPE_CLICK ]['total'] ?? 0 ) + $platform['unique_clicks'],
-			'unique_clicks' => $unique_clicks,
-			'open_rate'     => $sent > 0 ? round( $unique_opens / $sent * 100, 1 ) : 0.0,
-			'click_rate'    => $sent > 0 ? round( $unique_clicks / $sent * 100, 1 ) : 0.0,
+		$stats = self::with_emerge(
+			array(
+				'total'         => (int) $row['total'],
+				'sent'          => (int) $row['sent'],
+				'failed'        => (int) $row['failed'],
+				'opens'         => (int) ( $by_type[ Event::TYPE_OPEN ]['total'] ?? 0 ),
+				'unique_opens'  => (int) ( $by_type[ Event::TYPE_OPEN ]['uniq'] ?? 0 ),
+				'clicks'        => (int) ( $by_type[ Event::TYPE_CLICK ]['total'] ?? 0 ),
+				'unique_clicks' => (int) ( $by_type[ Event::TYPE_CLICK ]['uniq'] ?? 0 ),
+			),
+			Platform_Status::aggregate( $series )
 		);
-	}
-
-	/**
-	 * Unique opens and clicks Emerge recorded for these campaigns — the ones
-	 * sent through it (every round of each; Platform_Dispatcher). Read from
-	 * Emerge's campaign stats, cached a few minutes per platform campaign;
-	 * zero while Emerge can't be reached. Emerge counts each recipient once,
-	 * so these are both the unique and the total figures.
-	 *
-	 * @param array<int, int> $campaign_ids
-	 * @return array{unique_opens: int, unique_clicks: int}
-	 */
-	public static function platform_counts( array $campaign_ids ): array {
-		$counts = array(
-			'unique_opens'  => 0,
-			'unique_clicks' => 0,
-		);
-		$platform = \Emerge_Mail\Plugin::instance()->platform();
-		if ( empty( $campaign_ids ) || ! $platform || ! $platform->is_linked() ) {
-			return $counts;
-		}
-		global $wpdb;
-		$table        = $wpdb->prefix . 'emerge_mail_campaigns';
-		$placeholders = implode( ',', array_fill( 0, count( $campaign_ids ), '%d' ) );
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table is $wpdb->prefix + literal suffix; $placeholders is a static-built string of %d tokens matching $campaign_ids.
-		$lists = $wpdb->get_col( $wpdb->prepare( "SELECT platform_id FROM {$table} WHERE id IN ({$placeholders}) AND platform_id IS NOT NULL AND platform_id <> ''", ...$campaign_ids ) );
-		foreach ( (array) $lists as $list ) {
-			foreach ( array_filter( explode( ',', (string) $list ) ) as $platform_id ) {
-				$key   = 'emerge_mail_campaigns_pstats_' . md5( $platform_id );
-				$stats = get_transient( $key );
-				if ( ! is_array( $stats ) ) {
-					// A triggered automation's entry (Platform_Dispatcher) vs a campaign round.
-					$is_automation = str_starts_with( $platform_id, \Emerge\Campaigns\Campaigns\Platform_Dispatcher::AUTOMATION_REF );
-					$summary       = $is_automation
-						? $platform->automation( substr( $platform_id, strlen( \Emerge\Campaigns\Campaigns\Platform_Dispatcher::AUTOMATION_REF ) ) )
-						: $platform->campaign( $platform_id );
-					if ( is_wp_error( $summary ) ) {
-						continue;
-					}
-					$stats = (array) ( $summary['stats'] ?? array() );
-					set_transient( $key, $stats, 5 * MINUTE_IN_SECONDS );
-				}
-				$counts['unique_opens']  += (int) ( $stats['uniqueOpens'] ?? 0 );
-				$counts['unique_clicks'] += (int) ( $stats['uniqueClicks'] ?? 0 );
-			}
-		}
-		return $counts;
+		$stats['issues']     = (int) $row['issues'];
+		$stats['first_sent'] = $row['first_sent'] ?: null;
+		$stats['last_sent']  = $row['last_sent'] ?: null;
+		return $stats;
 	}
 
 	/**
@@ -210,6 +194,11 @@ class Stats_Calculator {
 			'unique_clicks' => 0,
 			'open_rate'     => 0.0,
 			'click_rate'    => 0.0,
+			'queued'        => 0,
+			'bounced'       => 0,
+			'complained'    => 0,
+			'via_emerge'    => false,
+			'url'           => '',
 		);
 	}
 
@@ -262,6 +251,11 @@ class Stats_Calculator {
 			'unique_unsubscribes' => 0,
 			'open_rate'     => 0.0,
 			'click_rate'    => 0.0,
+			'queued'        => 0,
+			'bounced'       => 0,
+			'complained'    => 0,
+			'via_emerge'    => false,
+			'url'           => '',
 		);
 	}
 }

@@ -305,6 +305,9 @@ class Automation_Edit_Screen {
 
 		echo '<div class="wrap emerge-automation-edit">';
 		echo '<h1>' . esc_html( $automation ? __( 'Edit automation', 'emerge-mail' ) : __( 'Add automation', 'emerge-mail' ) ) . '</h1>';
+		if ( $automation ) {
+			$this->render_emerge_summary( $automation );
+		}
 		?>
 		<form method="post">
 			<?php wp_nonce_field( 'emerge_campaigns_save_automation' ); ?>
@@ -579,5 +582,39 @@ class Automation_Edit_Screen {
 
 	private function error_notice( string $msg ): void {
 		set_transient( 'emerge_campaigns_error', $msg, 30 );
+	}
+
+	/**
+	 * What the automation has sent, from Emerge (which runs it), with a link
+	 * to its page there for who it emailed and their opens and clicks.
+	 */
+	private function render_emerge_summary( Automation $automation ): void {
+		$summary = \Emerge\Campaigns\Automations\Emerge_Automations::summary( $automation->id );
+		if ( null === $summary ) {
+			return;
+		}
+		$stats = (array) ( $summary['stats'] ?? array() );
+		$parts = Automation::TRIGGER_NEW_POST === $automation->trigger_type
+			? array(
+				/* translators: %s: number of runs */
+				sprintf( _n( '%s run', '%s runs', (int) ( $stats['runs'] ?? 0 ), 'emerge-mail' ), number_format_i18n( (int) ( $stats['runs'] ?? 0 ) ) ),
+			)
+			: array(
+				/* translators: %s: people enrolled */
+				sprintf( __( '%s enrolled', 'emerge-mail' ), number_format_i18n( (int) ( $stats['enrolled'] ?? 0 ) ) ),
+				/* translators: %s: people emailed */
+				sprintf( __( '%s sent', 'emerge-mail' ), number_format_i18n( (int) ( $stats['sent'] ?? 0 ) ) ),
+				/* translators: %s: people who opened */
+				sprintf( __( '%s opened', 'emerge-mail' ), number_format_i18n( (int) ( $stats['uniqueOpens'] ?? 0 ) ) ),
+				/* translators: %s: people who clicked */
+				sprintf( __( '%s clicked', 'emerge-mail' ), number_format_i18n( (int) ( $stats['uniqueClicks'] ?? 0 ) ) ),
+			);
+		printf(
+			'<div class="notice notice-info inline"><p><strong>%s</strong> %s &nbsp;<a href="%s" target="_blank" rel="noopener noreferrer">%s</a></p></div>',
+			esc_html__( 'In Emerge:', 'emerge-mail' ),
+			esc_html( implode( ' · ', $parts ) ),
+			esc_url( (string) ( $summary['url'] ?? '' ) ),
+			esc_html__( 'View in Emerge ↗', 'emerge-mail' )
+		);
 	}
 }

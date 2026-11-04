@@ -5,26 +5,17 @@ namespace Emerge_Mail;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Newsletters & campaigns — the former Emerge Campaigns plugin, now a module
- * of Emerge Mail (campaigns/). Off until enabled; its code keeps its own
- * namespace (Emerge\Campaigns) and boots exactly as the plugin did.
+ * Newsletters & campaigns — a module of Emerge Mail (campaigns/). Off until
+ * enabled; its code keeps its own namespace (Emerge\Campaigns).
  *
- * Taking over from the Emerge Campaigns plugin ("switch"): the plugin is
- * deactivated, then its tables are RENAMED to Emerge Mail's names
- * (wp_emerge_campaigns_contacts → wp_emerge_mail_contacts, …) and its
- * settings copied under emerge_mail_campaigns_* names. Renaming rather than
- * sharing is deliberate: WordPress runs the *installed* plugin's
- * uninstall.php when it's deleted, and Emerge Campaigns ≤ 1.3.x drops every
- * wp_emerge_campaigns_* table and option — after the rename those no longer
- * exist, so deleting the old plugin, updated or not, loses nothing.
- * Everything else keeps its name — the template post type and its meta, the
- * subscribe block / shortcodes / widget, the REST routes forms post to, the
- * unsubscribe / preferences / view links in mail already sent, and the
- * public emerge_campaigns_* actions and filters.
- *
- * Only one of the two can run at a time: while the Emerge Campaigns plugin
- * is active the module stays off and offers the switch (both would register
- * the same block, post type and scheduled jobs).
+ * The module's tables (wp_emerge_mail_<x>) and settings
+ * (emerge_mail_campaigns_*) can also be adopted from the earlier standalone
+ * plugin's names when they're found on the site: enable() renames them in
+ * place (rename rather than share, so deleting that plugin loses nothing).
+ * The template post type, subscribe block / shortcodes / widget, REST routes
+ * and the links in mail already sent keep their original names. While that
+ * plugin is active the module stays off — both would register the same
+ * block, post type and scheduled jobs — and enabling deactivates it.
  */
 final class Campaigns_Module {
 
@@ -34,7 +25,6 @@ final class Campaigns_Module {
 	/**
 	 * The module's schema version — Emerge\Campaigns\Plugin runs its
 	 * migrations up to this (stored in emerge_mail_campaigns_db_version).
-	 * Continues the Emerge Campaigns plugin's own numbering.
 	 */
 	public const VERSION = '1.7.0';
 
@@ -65,8 +55,8 @@ final class Campaigns_Module {
 	private static bool $loaded = false;
 
 	/**
-	 * Loads the module when it's enabled and the Emerge Campaigns plugin
-	 * isn't running. Called from emerge-mail.php while plugins load.
+	 * Loads the module when it's enabled and the standalone plugin isn't
+	 * running. Called from emerge-mail.php while plugins load.
 	 */
 	public static function load(): void {
 		// The plugin loaded first (plugins load alphabetically) and owns
@@ -104,7 +94,7 @@ final class Campaigns_Module {
 		return self::$loaded;
 	}
 
-	/** Whether the separate Emerge Campaigns plugin is active. */
+	/** Whether the earlier standalone campaigns plugin is active. */
 	public static function legacy_active(): bool {
 		if ( ! function_exists( 'is_plugin_active' ) ) {
 			require_once ABSPATH . 'wp-admin/includes/plugin.php';
@@ -112,16 +102,8 @@ final class Campaigns_Module {
 		return is_plugin_active( self::LEGACY_PLUGIN );
 	}
 
-	/** Whether the Emerge Campaigns plugin is installed (active or not). */
-	public static function legacy_installed(): bool {
-		if ( ! function_exists( 'get_plugins' ) ) {
-			require_once ABSPATH . 'wp-admin/includes/plugin.php';
-		}
-		return array_key_exists( self::LEGACY_PLUGIN, get_plugins() );
-	}
-
 	/**
-	 * Turns the module on, taking over from Emerge Campaigns first: the
+	 * Turns the module on, adopting the standalone plugin's data first: that
 	 * plugin is deactivated (its deactivation hook clears its scheduled
 	 * jobs), then its tables and settings are adopted. Takes effect from the
 	 * next request — the module boots on load.
@@ -180,7 +162,7 @@ final class Campaigns_Module {
 	}
 
 	/**
-	 * Moves Emerge Campaigns' tables and settings under Emerge Mail's names.
+	 * Moves the standalone plugin's tables and settings under Emerge Mail's names.
 	 * Idempotent: a table is renamed only when the old one exists and the new
 	 * one doesn't, a setting copied only when the new one is unset.
 	 *
@@ -222,17 +204,6 @@ final class Campaigns_Module {
 		}
 
 		return $moved;
-	}
-
-	/** Whether any of Emerge Campaigns' tables are still under its own names. */
-	public static function has_legacy_tables(): bool {
-		global $wpdb;
-		foreach ( self::TABLES as $suffix ) {
-			if ( self::table_exists( $wpdb->prefix . 'emerge_campaigns_' . $suffix ) ) {
-				return true;
-			}
-		}
-		return false;
 	}
 
 	private static function table_exists( string $table ): bool {

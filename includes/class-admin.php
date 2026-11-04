@@ -37,7 +37,6 @@ class Admin {
 		add_action( 'admin_notices', array( $this, 'notices' ) );
 		add_action( 'admin_notices', array( $this, 'failure_notice' ) );
 		add_action( 'admin_notices', array( $this, 'connect_nudge_notice' ) );
-		add_action( 'admin_notices', array( $this, 'campaigns_switch_notice' ) );
 		add_action( 'admin_post_emerge_mail_campaigns_toggle', array( $this, 'handle_campaigns_toggle' ) );
 		add_action( 'wp_ajax_emerge_mail_dismiss_connect_nudge', array( $this, 'ajax_dismiss_connect_nudge' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
@@ -524,13 +523,14 @@ class Admin {
 		if ( ! $screen || 'dashboard' !== $screen->id ) {
 			return;
 		}
-		// Sites still on direct connections get a warning that stays until
-		// they connect: 2.1 removes those connections.
+		// A site still sending through connections set up directly on it
+		// gets a warning that stays until it connects: those connections are
+		// no longer supported.
 		if ( ! empty( $this->connections->all() ) ) {
 			printf(
 				'<div class="notice notice-warning"><p><strong>%s</strong><br />%s</p><p><a href="%s" class="button button-primary">%s</a></p></div>',
-				esc_html__( 'Emerge Mail: direct email connections end in version 2.1', 'emerge-mail' ),
-				esc_html__( 'Your site’s email sends through connections set up in Emerge Mail, which the next version removes — after that it would fall back to WordPress’s default mail. Connect a free Emerge account (up to 300 emails a day) and add the same accounts as senders there.', 'emerge-mail' ),
+				esc_html__( 'Emerge Mail: move your email connections to Emerge', 'emerge-mail' ),
+				esc_html__( 'Your site’s email sends through connections set up directly on this site. They’re no longer supported and will stop working in a future update — after that, WordPress’s default mail would send your email. Connect a free Emerge account (up to 300 emails a day) and add the same accounts as senders there.', 'emerge-mail' ),
 				esc_url( menu_page_url( self::PAGE_SLUG, false ) ),
 				esc_html__( 'Connect Emerge', 'emerge-mail' )
 			);
@@ -584,59 +584,7 @@ class Admin {
 	}
 
 	/**
-	 * While the separate Emerge Campaigns plugin is installed and the
-	 * campaigns module isn't on, offer the switch — on the Dashboard, the
-	 * Plugins screen, and both plugins' own screens.
-	 */
-	public function campaigns_switch_notice(): void {
-		if ( ! current_user_can( 'manage_options' ) ) {
-			return;
-		}
-		// Not switched yet — or switched, and the old plugin was turned back
-		// on (the module then stays off: only one of them may run).
-		$reactivated = Campaigns_Module::is_enabled() && Campaigns_Module::legacy_active();
-		$linked      = $this->platform->is_linked();
-		if ( ! $reactivated && ( Campaigns_Module::is_enabled() || ! Campaigns_Module::legacy_installed() ) ) {
-			return;
-		}
-		$screen = get_current_screen();
-		if ( ! $screen || ! (
-			in_array( $screen->id, array( 'dashboard', 'plugins' ), true )
-			|| $this->is_emerge_screen( $screen->id )
-			|| str_contains( $screen->id, 'emerge-campaigns' )
-		) ) {
-			return;
-		}
-		?>
-		<div class="notice notice-info">
-			<p>
-				<strong><?php esc_html_e( 'Emerge Campaigns is now part of Emerge Mail', 'emerge-mail' ); ?></strong><br />
-				<?php
-				echo $reactivated
-					? esc_html__( 'The Emerge Campaigns plugin is active again, so Emerge Mail’s Campaigns are paused — only one of them can run. Deactivate it to carry on with your contacts and campaigns in Emerge Mail.', 'emerge-mail' )
-					: ( $linked
-						? esc_html__( 'Switch to move your contacts, segments, templates, campaigns and automations into Emerge Mail. Emerge Campaigns is deactivated as part of the switch; your subscribe forms, blocks and the links in emails you’ve already sent keep working. Afterwards you can delete the Emerge Campaigns plugin.', 'emerge-mail' )
-						: esc_html__( 'Campaigns now send through Emerge. Connect a free Emerge account, then switch: your contacts, segments, templates, campaigns and automations move into Emerge Mail, and your subscribe forms, blocks and the links in emails you’ve already sent keep working.', 'emerge-mail' ) );
-				?>
-			</p>
-			<?php if ( ! $reactivated && ! $linked ) : ?>
-				<p><a class="button button-primary" href="<?php echo esc_url( menu_page_url( self::PAGE_SLUG, false ) ); ?>"><?php esc_html_e( 'Connect Emerge', 'emerge-mail' ); ?></a></p>
-			<?php else : ?>
-			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
-				<?php wp_nonce_field( 'emerge_mail_campaigns_toggle' ); ?>
-				<input type="hidden" name="action" value="emerge_mail_campaigns_toggle" />
-				<input type="hidden" name="mode" value="enable" />
-				<p><button type="submit" class="button button-primary"><?php echo $reactivated ? esc_html__( 'Deactivate Emerge Campaigns', 'emerge-mail' ) : esc_html__( 'Switch to Emerge Mail', 'emerge-mail' ); ?></button></p>
-			</form>
-			<?php endif; ?>
-		</div>
-		<?php
-	}
-
-	/**
-	 * Turns the campaigns module on (taking over from Emerge Campaigns if it's
-	 * there — see Campaigns_Module) or off, from the switch notice or Email
-	 * Settings.
+	 * Turns the campaigns module on or off, from Email Settings.
 	 */
 	public function handle_campaigns_toggle(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
@@ -648,15 +596,8 @@ class Admin {
 		if ( 'enable' === $mode && ! $this->platform->is_linked() ) {
 			set_transient( 'emerge_mail_admin_error', __( 'Connect Emerge first — newsletters and campaigns send through it.', 'emerge-mail' ), 30 );
 		} elseif ( 'enable' === $mode ) {
-			$had_legacy = Campaigns_Module::legacy_installed() || Campaigns_Module::has_legacy_tables();
 			Campaigns_Module::enable();
-			set_transient(
-				'emerge_mail_admin_success',
-				$had_legacy
-					? __( 'Switched: your Emerge Campaigns contacts, templates and campaigns are now in Emerge Mail — Contacts, Templates, Broadcasts and Newsletters are in the Emerge Mail menu. You can delete the Emerge Campaigns plugin.', 'emerge-mail' )
-					: __( 'Newsletters & campaigns are on — Contacts, Templates, Broadcasts and Newsletters are now in the Emerge Mail menu.', 'emerge-mail' ),
-				30
-			);
+			set_transient( 'emerge_mail_admin_success', __( 'Newsletters & campaigns are on — Contacts, Templates, Automation and Campaigns are now in the Emerge Mail menu.', 'emerge-mail' ), 30 );
 		} elseif ( 'disable' === $mode ) {
 			Campaigns_Module::disable();
 			set_transient( 'emerge_mail_admin_success', __( 'Newsletters & campaigns are off. Your contacts and campaigns are kept for when you turn them back on.', 'emerge-mail' ), 30 );

@@ -76,24 +76,24 @@ $emerge_allowed_svg = \Emerge_Mail\Providers\Provider_Factory::allowed_logo_tags
 
 	<?php
 	// Direct connections (Gmail, SMTP, SES… set up on the site itself) are
-	// retired: since 2.0 new ones can't be added, and 2.1 removes them. A site
-	// that already had some keeps sending through them until then — as the
-	// fallback once Emerge is connected, or on their own until it is.
+	// no longer supported and can't be added. A site that has some keeps
+	// sending through them — as the fallback once Emerge is connected, or
+	// on their own until it is — until they're removed in a later update.
 	?>
 	<?php if ( $emerge_has_connections ) : ?>
 		<div class="notice notice-warning inline emerge-retire-note">
 			<p>
-				<strong><?php esc_html_e( 'Direct email connections end in Emerge Mail 2.1', 'emerge-mail' ); ?></strong><br />
+				<strong><?php esc_html_e( 'Direct email connections are no longer supported', 'emerge-mail' ); ?></strong><br />
 				<?php
 				echo $platform_linked
 					? esc_html(
 						sprintf(
 							/* translators: %d: number of email connections */
-							_n( 'Your %d earlier email connection is kept as a fallback for when Emerge can’t send, until Emerge Mail 2.1 removes it. After that, WordPress’s default mail is the fallback. Add the same account as a sender in Emerge to keep using it.', 'Your %d earlier email connections are kept as a fallback for when Emerge can’t send, until Emerge Mail 2.1 removes them. After that, WordPress’s default mail is the fallback. Add the same accounts as senders in Emerge to keep using them.', count( $connections ), 'emerge-mail' ),
+							_n( 'Your %d direct email connection is kept as a fallback for when Emerge can’t send, until a future update removes it. After that, WordPress’s default mail is the fallback. Add the same account as a sender in Emerge to keep using it.', 'Your %d direct email connections are kept as a fallback for when Emerge can’t send, until a future update removes them. After that, WordPress’s default mail is the fallback. Add the same accounts as senders in Emerge to keep using them.', count( $connections ), 'emerge-mail' ),
 							(int) count( $connections )
 						)
 					)
-					: esc_html__( 'Your site’s email still sends through the connections below, but Emerge Mail 2.1 removes them and new ones can’t be added. Connect Emerge above and add the same accounts as senders there — free for up to 300 emails a day. Until 2.1, these connections stay on as the fallback.', 'emerge-mail' );
+					: esc_html__( 'Your site’s email still sends through the connections below, but they’ll stop working in a future update and new ones can’t be added. Connect Emerge above and add the same accounts as senders there — free for up to 300 emails a day.', 'emerge-mail' );
 				?>
 			</p>
 		</div>
