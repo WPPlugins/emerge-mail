@@ -4,58 +4,13 @@ namespace Emerge_Mail\Providers;
 
 use Emerge_Mail\Abstract_Mail_Provider;
 use Emerge_Mail\Message;
-use Emerge_Mail\Webhook_Provider_Interface;
 
 defined( 'ABSPATH' ) || exit;
 
-class Gmail_Provider extends Abstract_Mail_Provider implements Webhook_Provider_Interface {
+class Gmail_Provider extends Abstract_Mail_Provider {
 
 	public function get_provider_id(): string {
 		return 'gmail';
-	}
-
-	/**
-	 * Gmail can't push webhooks — bounces come back as DSN messages in the
-	 * mailbox. An external Apps Script (now provided by Emerge, Senders page)
-	 * reads and classifies them, then POSTs an Emerge-native payload here:
-	 *
-	 *   { "emerge_source": "gmail", "mailbox": "you@gmail.com",
-	 *     "events": [ { "email", "disposition", "message_id", "reason" } ] }
-	 *
-	 * The events are already normalized, so this just validates and passes
-	 * them through, tagging each with the reporting mailbox so the controller
-	 * can correlate to the connection.
-	 *
-	 * @return array<int, array{email: string, disposition: string, message_id: string, reason: string, event: string, mailbox: string, subject: string}>
-	 */
-	public function parse_webhook( \WP_REST_Request $request ): array {
-		$body = $request->get_json_params();
-		if ( ! is_array( $body ) || empty( $body['events'] ) || ! is_array( $body['events'] ) ) {
-			return array();
-		}
-
-		$mailbox = (string) ( $body['mailbox'] ?? '' );
-		$out     = array();
-		foreach ( $body['events'] as $e ) {
-			if ( ! is_array( $e ) ) {
-				continue;
-			}
-			$email       = (string) ( $e['email'] ?? '' );
-			$disposition = (string) ( $e['disposition'] ?? '' );
-			if ( '' === $email || ! in_array( $disposition, array( 'hard', 'soft', 'complaint' ), true ) ) {
-				continue;
-			}
-			$out[] = array(
-				'email'       => $email,
-				'disposition' => $disposition,
-				'message_id'  => (string) ( $e['message_id'] ?? '' ),
-				'reason'      => (string) ( $e['reason'] ?? '' ),
-				'event'       => (string) ( $e['event'] ?? 'gmail_dsn' ),
-				'mailbox'     => $mailbox,
-				'subject'     => (string) ( $e['subject'] ?? '' ),
-			);
-		}
-		return $out;
 	}
 
 	public function send( array $connection, Message $message ) {

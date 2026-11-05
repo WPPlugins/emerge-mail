@@ -11,8 +11,8 @@ $list_table->prepare_items();
 <style>
 	/*
 	 * The log table is table-layout:fixed (a WP_List_Table default), so these
-	 * header widths set the column proportions. Severity, Provider, Date, Type,
-	 * Mailbox, and From hold short controlled strings — they get tight fixed
+	 * header widths set the column proportions. Severity, Provider, Date and Type
+	 * hold short controlled strings — they get tight fixed
 	 * widths and single-line truncation (ellipsis) so they never wrap or steal
 	 * vertical space. Recipient and Subject hold arbitrary addresses/text and
 	 * get no width, so they absorb the remaining space and wrap when long.
@@ -21,13 +21,9 @@ $list_table->prepare_items();
 	.wp-list-table.emerge_log_entries .column-provider { width: 110px; }
 	.wp-list-table.emerge_log_entries .column-created_at { width: 150px; }
 	.wp-list-table.emerge_log_entries .column-type { width: 160px; }
-	.wp-list-table.emerge_log_entries .column-mailbox_email,
-	.wp-list-table.emerge_log_entries .column-from_email { width: 150px; }
 	.wp-list-table.emerge_log_entries .column-severity,
 	.wp-list-table.emerge_log_entries .column-provider,
-	.wp-list-table.emerge_log_entries .column-created_at,
-	.wp-list-table.emerge_log_entries .column-mailbox_email,
-	.wp-list-table.emerge_log_entries .column-from_email {
+	.wp-list-table.emerge_log_entries .column-created_at {
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;

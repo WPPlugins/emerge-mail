@@ -64,7 +64,8 @@ class OAuth_Client {
 		$code  = isset( $_GET['code'] ) ? sanitize_text_field( wp_unslash( $_GET['code'] ) ) : ''; // phpcs:ignore
 		$state = isset( $_GET['state'] ) ? sanitize_text_field( wp_unslash( $_GET['state'] ) ) : ''; // phpcs:ignore
 
-		if ( '' === $code || '' === $state ) {
+		// Emerge Connect's return trip is Platform::maybe_complete_link()'s.
+		if ( '' === $code || '' === $state || isset( $_GET['emerge_mail_connect'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 			return;
 		}
 

@@ -9,8 +9,8 @@ defined( 'ABSPATH' ) || exit;
  *
  * Bounces reach Emerge Mail two ways — synchronously, when a provider rejects a
  * recipient at send time (classified by {@see Send_Logger}), and asynchronously,
- * when a provider posts a later bounce/complaint to the webhook endpoint
- * ({@see Webhook_Controller}). Routing both through here guarantees downstream
+ * when Emerge reports a later bounce/complaint of email it sent
+ * ({@see Bounce_Recorder}). Routing both through here guarantees downstream
  * consumers always receive the *same* payload shape no matter which path the
  * bounce took, and gives the action a single, documented contract.
  */

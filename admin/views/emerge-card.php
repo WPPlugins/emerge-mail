@@ -78,7 +78,7 @@ $emerge_fmt = static fn( $n ) => null === $n ? __( 'Unlimited', 'emerge-mail' ) 
 					<th scope="row"><?php esc_html_e( 'Last 24 hours', 'emerge-mail' ); ?></th>
 					<td>
 						<?php echo esc_html( number_format_i18n( (int) ( $emerge_usage['today'] ?? 0 ) ) . ' / ' . $emerge_fmt( $emerge_usage['dailyLimit'] ?? null ) ); ?>
-						<?php if ( isset( $emerge_usage['campaignDailyLimit'] ) ) : ?>
+						<?php if ( isset( $emerge_usage['campaignDailyLimit'], $emerge_usage['dailyLimit'] ) && (int) $emerge_usage['campaignDailyLimit'] < (int) $emerge_usage['dailyLimit'] ) : ?>
 							<p class="description">
 								<?php
 								printf(

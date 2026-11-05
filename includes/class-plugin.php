@@ -35,7 +35,6 @@ final class Plugin {
 		require_once EMERGE_MAIL_PATH . 'includes/class-oauth-client.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-connection-store.php';
 		require_once EMERGE_MAIL_PATH . 'includes/interface-mail-provider.php';
-		require_once EMERGE_MAIL_PATH . 'includes/interface-webhook-provider.php';
 		require_once EMERGE_MAIL_PATH . 'includes/abstract-mail-provider.php';
 		require_once EMERGE_MAIL_PATH . 'includes/abstract-api-key-provider.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-message.php';
@@ -63,7 +62,7 @@ final class Plugin {
 		require_once EMERGE_MAIL_PATH . 'includes/class-admin.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-bounce-classifier.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-send-logger.php';
-		require_once EMERGE_MAIL_PATH . 'includes/class-webhook-controller.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-bounce-recorder.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-platform-sync.php';
 	}
 
@@ -88,9 +87,7 @@ final class Plugin {
 		( new Admin( $settings, $connections, $oauth, $orchestrator, $log_store, $platform ) )->register();
 
 		( new Send_Logger( $log_store, new Bounce_Classifier(), $connections, $promoter ) )->register();
-		$webhooks = new Webhook_Controller( $providers, $log_store, $connections, $promoter );
-		$webhooks->register();
-		( new Platform_Sync( $platform, $webhooks ) )->register();
+		( new Platform_Sync( $platform, new Bounce_Recorder( $log_store, $promoter ) ) )->register();
 
 		add_action( Log_Store::HOOK_PRUNE, array( $log_store, 'prune' ) );
 
@@ -142,6 +139,13 @@ final class Plugin {
 				delete_option( 'emerge_mail_usage_last_sent_at' );
 			}
 
+			// 2.2.0: the inbound bounce webhook (direct providers' webhooks and
+			// the Gmail bridge script) is gone — Emerge reports bounces of the
+			// email it sends. Drop its URL secret.
+			if ( version_compare( $stored, '2.2.0', '<' ) ) {
+				delete_option( 'emerge_mail_webhook_secret' );
+			}
+
 			update_option( Settings::OPTION_DB_VERSION, EMERGE_MAIL_VERSION, false );
 		}
 	}
@@ -166,7 +170,7 @@ final class Plugin {
 			'emerge_suppressions'       => Settings::OPTION_SUPPRESSIONS,
 			'emerge_connections_enc'    => Connection_Store::OPTION_CONNECTIONS,
 			'emerge_rr_cursor'          => Connection_Store::OPTION_RR_CURSOR,
-			'emerge_webhook_secret'     => Webhook_Controller::OPTION_SECRET,
+			'emerge_webhook_secret'     => 'emerge_mail_webhook_secret',
 			// Rename the db-version key LAST: until it lands under the new name,
 			// maybe_run_migrations() still sees "not migrated" and re-runs this,
 			// so an interrupted rename is self-healing.

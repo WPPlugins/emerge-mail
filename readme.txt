@@ -4,7 +4,7 @@ Tags: smtp, newsletter, email-marketing, gmail, transactional-email
 Requires at least: 5.9
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 2.1.0
+Stable tag: 2.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -115,6 +115,12 @@ If a mailbox is connected directly on your site rather than through Emerge, emai
 
 == Changelog ==
 
+= 2.2.0 =
+* Changed: connecting to Emerge uses Emerge Connect, the same secure sign-in every Emerge integration uses. Sites already connected stay connected.
+* Changed: cancelling on Emerge's approval screen brings you back with a clear message.
+* Changed: the Activity Log drops its Mailbox and From columns — your Emerge senders and their delivery details are in Emerge.
+* Removed: the site's own bounce webhook (for providers and the Gmail bounce script set up before Emerge). Emerge reports bounces and complaints of the email it sends, and they still show in the Activity Log.
+
 = 2.1.0 =
 * New: campaigns show their real progress from Emerge — sending, paused (and why) or sent — with live counts of sent, waiting, opened, clicked and bounced, on the campaign screen, the Campaigns list, newsletter issues and the Dashboard widget.
 * New: pause and resume a campaign while Emerge is sending it.
@@ -129,5 +135,5 @@ If a mailbox is connected directly on your site rather than through Emerge, emai
 
 == Upgrade Notice ==
 
-= 2.1.0 =
-Campaigns now show their live progress from Emerge and can be paused and resumed while they send.
+= 2.2.0 =
+Connecting to Emerge now uses Emerge Connect. Already connected? Nothing to do.

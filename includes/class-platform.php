@@ -9,12 +9,14 @@ defined( 'ABSPATH' ) || exit;
  * its public API, /api/v1). Nothing here runs until an admin clicks "Connect
  * Emerge" — no request leaves the site before that.
  *
- * Linking is an authorization-code flow with PKCE: connect_url() opens the
- * Emerge connect page with this site's URL, a return URL in our own
- * wp-admin, a random state and the PKCE challenge; the admin approves there;
- * Emerge redirects back with a one-time code, which maybe_complete_link()
- * exchanges (with the verifier) for a bearer key, stored encrypted in
- * wp_options like the other connections' credentials.
+ * Connecting is Emerge Connect — OAuth 2.0 authorization code with PKCE,
+ * the same flow every Emerge integration uses: connect_url() opens Emerge's
+ * approval page with this site as the installation, a redirect URI in our
+ * own wp-admin, a random state and the PKCE challenge; the admin approves
+ * there; Emerge redirects back with a one-time code, which
+ * maybe_complete_link() exchanges (with the verifier) at /api/v1/oauth/token
+ * for an access token, stored encrypted in wp_options like the other
+ * connections' credentials.
  *
  * Once linked, Mailer sends every wp_mail() through send() first — through
  * the account's Emerge senders, counted against its plan. A failure Emerge
@@ -27,6 +29,8 @@ class Platform {
 
 	public const OPTION_LINK      = 'emerge_mail_platform_enc';
 	public const CONNECTION_ID    = 'emerge';
+	/** Emerge Mail's Emerge Connect client_id. */
+	private const CLIENT_ID       = 'emerge-mail';
 	private const SESSION_PREFIX  = 'emerge_mail_link_';
 	private const ACCOUNT_CACHE   = 'emerge_mail_platform_account';
 	private const ACCOUNT_TTL     = 5 * MINUTE_IN_SECONDS;
@@ -93,29 +97,46 @@ class Platform {
 	}
 
 	/**
-	 * The connect page URL. Generates a fresh state + PKCE pair per render;
-	 * the verifier waits in a transient for the return trip.
+	 * The Emerge Connect URL. Generates a fresh state + PKCE pair per render;
+	 * the verifier and redirect URI wait in a transient for the return trip.
 	 *
 	 * @param bool $popup Return to a self-closing page (see OAuth_Client) instead of the settings screen.
 	 */
 	public function connect_url( bool $popup = false ): string {
 		$pkce  = Pkce::generate();
 		$state = wp_generate_password( 32, false, false );
-		set_transient( self::SESSION_PREFIX . $state, $pkce['verifier'], 15 * MINUTE_IN_SECONDS );
 
-		$return_url = admin_url( 'admin.php?page=' . Admin::PAGE_SLUG );
+		$args = array(
+			'page'                => Admin::PAGE_SLUG,
+			'emerge_mail_connect' => '1',
+		);
 		if ( $popup ) {
-			$return_url = add_query_arg( 'emerge_mail_popup', '1', $return_url );
+			$args['emerge_mail_popup'] = '1';
 		}
-
-		return $this->app_url() . '/connect/wordpress?' . http_build_query(
+		$redirect_uri = add_query_arg( $args, admin_url( 'admin.php' ) );
+		set_transient(
+			self::SESSION_PREFIX . $state,
 			array(
-				'site'      => home_url(),
-				'name'      => wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ),
-				'return'    => $return_url,
-				'state'     => $state,
-				'challenge' => $pkce['challenge'],
-			)
+				'verifier'     => $pkce['verifier'],
+				'redirect_uri' => $redirect_uri,
+			),
+			15 * MINUTE_IN_SECONDS
+		);
+
+		return $this->app_url() . '/connect/authorize?' . http_build_query(
+			array(
+				'response_type'         => 'code',
+				'client_id'             => self::CLIENT_ID,
+				'redirect_uri'          => $redirect_uri,
+				'state'                 => $state,
+				'code_challenge'        => $pkce['challenge'],
+				'code_challenge_method' => 'S256',
+				'installation'          => home_url(),
+				'installation_name'     => wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ),
+			),
+			'',
+			'&',
+			PHP_QUERY_RFC3986
 		);
 	}
 
@@ -126,42 +147,47 @@ class Platform {
 	}
 
 	/**
-	 * The return leg of the connect flow: Emerge redirected the admin back
-	 * here with ?emerge_code=…&emerge_state=….
+	 * The return leg of Emerge Connect: Emerge redirected the admin back here
+	 * with ?emerge_mail_connect=1&code=…&state=… (or &error=access_denied).
 	 */
 	public function maybe_complete_link(): void {
-		if ( ! isset( $_GET['emerge_code'], $_GET['emerge_state'], $_GET['page'] ) || Admin::PAGE_SLUG !== $_GET['page'] ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The state below is the CSRF check.
+		if ( ! isset( $_GET['emerge_mail_connect'], $_GET['state'], $_GET['page'] ) || Admin::PAGE_SLUG !== $_GET['page'] ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The state below is the CSRF check.
 			return;
 		}
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
 		}
-		$code     = sanitize_text_field( wp_unslash( $_GET['emerge_code'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$state    = preg_replace( '/[^A-Za-z0-9]/', '', (string) wp_unslash( $_GET['emerge_state'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Reduced to alphanumerics.
+		$state    = preg_replace( '/[^A-Za-z0-9]/', '', (string) wp_unslash( $_GET['state'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Reduced to alphanumerics.
 		$is_popup = ! empty( $_GET['emerge_mail_popup'] ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 
-		$verifier = '' !== $state ? get_transient( self::SESSION_PREFIX . $state ) : false;
+		$session = '' !== $state ? get_transient( self::SESSION_PREFIX . $state ) : false;
 		delete_transient( self::SESSION_PREFIX . $state );
-		if ( ! is_string( $verifier ) || '' === $verifier ) {
+		if ( ! is_array( $session ) || empty( $session['verifier'] ) || empty( $session['redirect_uri'] ) ) {
 			OAuth_Client::finish( __( 'The Emerge connection expired. Please try connecting again.', 'emerge-mail' ), null, $is_popup );
 			return;
 		}
+		if ( isset( $_GET['error'] ) || ! isset( $_GET['code'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			OAuth_Client::finish( __( 'Connecting to Emerge was cancelled.', 'emerge-mail' ), null, $is_popup );
+			return;
+		}
+		$code = sanitize_text_field( wp_unslash( $_GET['code'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 
 		$result = $this->request(
 			'POST',
-			'/link/wordpress',
+			'/oauth/token',
 			array(
-				'code'          => $code,
-				'verifier'      => $verifier,
-				'siteUrl'       => home_url(),
-				'siteName'      => wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ),
-				'adminEmail'    => (string) get_option( 'admin_email' ),
-				'pluginVersion' => EMERGE_MAIL_VERSION,
+				'grant_type'     => 'authorization_code',
+				'client_id'      => self::CLIENT_ID,
+				'code'           => $code,
+				'code_verifier'  => (string) $session['verifier'],
+				'redirect_uri'   => (string) $session['redirect_uri'],
+				'contact_email'  => (string) get_option( 'admin_email' ),
+				'client_version' => EMERGE_MAIL_VERSION,
 			),
 			false
 		);
-		if ( is_wp_error( $result ) || empty( $result['key'] ) ) {
-			$message = is_wp_error( $result ) ? $result->get_error_message() : __( 'Emerge did not return a key.', 'emerge-mail' );
+		if ( is_wp_error( $result ) || empty( $result['access_token'] ) ) {
+			$message = is_wp_error( $result ) ? $result->get_error_message() : __( 'Emerge did not return an access token.', 'emerge-mail' );
 			OAuth_Client::finish( $message, null, $is_popup );
 			return;
 		}
@@ -173,7 +199,7 @@ class Platform {
 			$this->settings->crypto()->encrypt(
 				(string) wp_json_encode(
 					array(
-						'key'       => (string) $result['key'],
+						'key'       => (string) $result['access_token'],
 						'site_url'  => home_url(),
 						'linked_at' => time(),
 					)
@@ -190,7 +216,7 @@ class Platform {
 	/** Revokes the key on Emerge (best effort) and forgets it here either way. */
 	public function disconnect(): void {
 		if ( $this->is_linked() ) {
-			$this->request( 'DELETE', '/link', null, true, 10 );
+			$this->request( 'DELETE', '/connection', null, true, 10 );
 		}
 		$this->forget_link();
 	}
@@ -536,8 +562,8 @@ class Platform {
 	 */
 	private function request( string $method, string $path, ?array $body, bool $authed = true, int $timeout = 20 ) {
 		$headers = array(
-			'Accept'                => 'application/json',
-			'X-Emerge-Mail-Version' => EMERGE_MAIL_VERSION,
+			'Accept'                  => 'application/json',
+			'X-Emerge-Client-Version' => EMERGE_MAIL_VERSION,
 		);
 		if ( $authed ) {
 			$key = (string) ( $this->link()['key'] ?? '' );
@@ -578,6 +604,13 @@ class Platform {
 			$this->forget_link();
 		}
 		$error = is_array( $data['error'] ?? null ) ? $data['error'] : array();
+		// The OAuth endpoints answer in OAuth's own shape: { error, error_description }.
+		if ( is_string( $data['error'] ?? null ) ) {
+			$error = array(
+				'code'    => $data['error'],
+				'message' => (string) ( $data['error_description'] ?? $data['error'] ),
+			);
+		}
 		$code  = sanitize_key( (string) ( $error['code'] ?? 'http_' . $status ) );
 		return new \WP_Error(
 			'emerge_platform_' . $code,

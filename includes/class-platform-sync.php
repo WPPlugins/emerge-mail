@@ -6,10 +6,9 @@ defined( 'ABSPATH' ) || exit;
 
 /**
  * Brings back what Emerge recorded (GET /api/v1/changes):
- *  - bounces and complaints of mail this site sent through it — each goes
- *    through Webhook_Controller::record_bounce(), so it lands in the Activity
- *    Log against the original send and fires `emerge_mail_bounce_received`
- *    (with the send's client_ref) exactly like a provider webhook bounce;
+ *  - bounces and complaints of mail this site sent through it — each is
+ *    recorded by Bounce_Recorder: an Activity Log row and the
+ *    `emerge_mail_bounce_received` action (with the send's client_ref);
  *  - contacts that stopped being subscribed on Emerge (unsubscribed from a
  *    campaign, bounced, complained) — fired as
  *    `emerge_mail_contact_status_changed` so local contact lists can follow;
@@ -27,7 +26,7 @@ class Platform_Sync {
 
 	public function __construct(
 		private readonly Platform $platform,
-		private readonly Webhook_Controller $webhooks,
+		private readonly Bounce_Recorder $bounces,
 	) {}
 
 	public function register(): void {
@@ -73,20 +72,14 @@ class Platform_Sync {
 				if ( ! is_array( $bounce ) ) {
 					continue;
 				}
-				$disposition = (string) ( $bounce['disposition'] ?? '' );
-				$this->webhooks->record_bounce(
-					Platform::CONNECTION_ID,
+				$this->bounces->record(
 					array(
 						'email'       => (string) ( $bounce['email'] ?? '' ),
-						'disposition' => $disposition,
+						'disposition' => (string) ( $bounce['disposition'] ?? '' ),
 						'message_id'  => (string) ( $bounce['messageId'] ?? '' ),
 						'reason'      => (string) ( $bounce['reason'] ?? '' ),
-						'event'       => 'emerge/' . $disposition,
-						// Emerge only reports bounces of this site's own email
-						// and keeps its details (a sent row isn't logged here).
 						'subject'     => (string) ( $bounce['subject'] ?? '' ),
 						'client_ref'  => (string) ( $bounce['ref'] ?? '' ),
-						'verified'    => true,
 					)
 				);
 			}

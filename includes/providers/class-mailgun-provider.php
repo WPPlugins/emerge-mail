@@ -4,7 +4,6 @@ namespace Emerge_Mail\Providers;
 
 use Emerge_Mail\Abstract_Api_Key_Provider;
 use Emerge_Mail\Message;
-use Emerge_Mail\Webhook_Provider_Interface;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -21,59 +20,10 @@ defined( 'ABSPATH' ) || exit;
  * Uses multipart/form-data so attachments ride in the same request as
  * the body. PHP's wp_remote_post serializes arrays into multipart for us.
  */
-class Mailgun_Provider extends Abstract_Api_Key_Provider implements Webhook_Provider_Interface {
+class Mailgun_Provider extends Abstract_Api_Key_Provider {
 
 	public function get_provider_id(): string {
 		return 'mailgun';
-	}
-
-	/**
-	 * Mailgun posts one event per request as JSON under `event-data`
-	 * (https://documentation.mailgun.com/docs/mailgun/user-manual/events/).
-	 * The stored send id is the Message-Id header stripped of angle brackets,
-	 * matching `event-data.message.headers.message-id` after the same strip.
-	 *
-	 * @return array<int, array{email: string, disposition: string, message_id: string, reason: string, event: string}>
-	 */
-	public function parse_webhook( \WP_REST_Request $request ): array {
-		$body = $request->get_json_params();
-		$data = is_array( $body ) ? ( $body['event-data'] ?? null ) : null;
-		if ( ! is_array( $data ) ) {
-			return array();
-		}
-
-		$event = (string) ( $data['event'] ?? '' );
-		$email = (string) ( $data['recipient'] ?? '' );
-
-		$disposition = '';
-		if ( 'failed' === $event ) {
-			$disposition = ( 'temporary' === (string) ( $data['severity'] ?? '' ) ) ? 'soft' : 'hard';
-		} elseif ( 'complained' === $event ) {
-			$disposition = 'complaint';
-		}
-		if ( '' === $disposition || '' === $email ) {
-			return array();
-		}
-
-		$mid = '';
-		if ( isset( $data['message']['headers']['message-id'] ) ) {
-			$mid = trim( (string) $data['message']['headers']['message-id'], '<>' );
-		}
-
-		$reason = (string) ( $data['reason'] ?? '' );
-		if ( '' === $reason && isset( $data['delivery-status']['message'] ) ) {
-			$reason = (string) $data['delivery-status']['message'];
-		}
-
-		return array(
-			array(
-				'email'       => $email,
-				'disposition' => $disposition,
-				'message_id'  => $mid,
-				'reason'      => $reason,
-				'event'       => $event,
-			),
-		);
 	}
 
 	public function send( array $connection, Message $message ) {

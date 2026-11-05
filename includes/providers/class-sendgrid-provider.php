@@ -4,7 +4,6 @@ namespace Emerge_Mail\Providers;
 
 use Emerge_Mail\Abstract_Api_Key_Provider;
 use Emerge_Mail\Message;
-use Emerge_Mail\Webhook_Provider_Interface;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -19,62 +18,10 @@ defined( 'ABSPATH' ) || exit;
  * least "Mail Send" permission (which is enough; SendGrid keys with
  * insufficient scope 403 on send anyway).
  */
-class SendGrid_Provider extends Abstract_Api_Key_Provider implements Webhook_Provider_Interface {
+class SendGrid_Provider extends Abstract_Api_Key_Provider {
 
 	public function get_provider_id(): string {
 		return 'sendgrid';
-	}
-
-	/**
-	 * SendGrid's Event Webhook posts a JSON array of event objects
-	 * (https://docs.sendgrid.com/for-developers/tracking-events/event). The
-	 * `sg_message_id` is `<X-Message-Id>.<recv suffix>`; the part before the
-	 * first dot matches the id we store from the send response's X-Message-Id.
-	 *
-	 * @return array<int, array{email: string, disposition: string, message_id: string, reason: string, event: string}>
-	 */
-	public function parse_webhook( \WP_REST_Request $request ): array {
-		$events = $request->get_json_params();
-		if ( ! is_array( $events ) ) {
-			return array();
-		}
-
-		$out = array();
-		foreach ( $events as $e ) {
-			if ( ! is_array( $e ) ) {
-				continue;
-			}
-			$event = (string) ( $e['event'] ?? '' );
-			$email = (string) ( $e['email'] ?? '' );
-
-			$disposition = match ( $event ) {
-				// `type` is 'bounce' (permanent) or 'blocked' (transient).
-				'bounce'     => ( 'blocked' === (string) ( $e['type'] ?? '' ) ) ? 'soft' : 'hard',
-				'dropped'    => 'hard',
-				'deferred'   => 'soft',
-				'spamreport' => 'complaint',
-				default      => '',
-			};
-			if ( '' === $disposition || '' === $email ) {
-				continue;
-			}
-
-			$mid = (string) ( $e['sg_message_id'] ?? '' );
-			$dot = strpos( $mid, '.' );
-			if ( false !== $dot ) {
-				$mid = substr( $mid, 0, $dot );
-			}
-
-			$out[] = array(
-				'email'       => $email,
-				'disposition' => $disposition,
-				'message_id'  => $mid,
-				'reason'      => (string) ( $e['reason'] ?? '' ),
-				'event'       => $event,
-			);
-		}
-
-		return $out;
 	}
 
 	public function send( array $connection, Message $message ) {

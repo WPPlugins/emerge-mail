@@ -4,7 +4,6 @@ namespace Emerge_Mail\Providers;
 
 use Emerge_Mail\Abstract_Api_Key_Provider;
 use Emerge_Mail\Message;
-use Emerge_Mail\Webhook_Provider_Interface;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -17,51 +16,10 @@ defined( 'ABSPATH' ) || exit;
  * Validation: GET /v3/account — returns the account profile when the
  * key is live.
  */
-class Brevo_Provider extends Abstract_Api_Key_Provider implements Webhook_Provider_Interface {
+class Brevo_Provider extends Abstract_Api_Key_Provider {
 
 	public function get_provider_id(): string {
 		return 'brevo';
-	}
-
-	/**
-	 * Brevo posts one transactional event per request as a flat JSON object
-	 * (https://developers.brevo.com/docs/transactional-webhooks). The id field
-	 * (`message-id`) matches the `messageId` returned at send time verbatim
-	 * (brackets included), so it correlates directly.
-	 *
-	 * @return array<int, array{email: string, disposition: string, message_id: string, reason: string, event: string}>
-	 */
-	public function parse_webhook( \WP_REST_Request $request ): array {
-		$e = $request->get_json_params();
-		if ( ! is_array( $e ) ) {
-			return array();
-		}
-
-		$event = (string) ( $e['event'] ?? '' );
-		$email = (string) ( $e['email'] ?? '' );
-		$mid   = (string) ( $e['message-id'] ?? $e['messageId'] ?? '' );
-		$reason = (string) ( $e['reason'] ?? '' );
-
-		$disposition = match ( $event ) {
-			'hard_bounce', 'invalid_email'             => 'hard',
-			'soft_bounce', 'blocked', 'deferred', 'error' => 'soft',
-			'spam', 'complaint'                        => 'complaint',
-			default                                    => '',
-		};
-
-		if ( '' === $disposition || '' === $email ) {
-			return array();
-		}
-
-		return array(
-			array(
-				'email'       => $email,
-				'disposition' => $disposition,
-				'message_id'  => $mid,
-				'reason'      => $reason,
-				'event'       => $event,
-			),
-		);
 	}
 
 	public function send( array $connection, Message $message ) {

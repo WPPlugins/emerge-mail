@@ -13,7 +13,7 @@ defined( 'ABSPATH' ) || exit;
  * clear error so the calling code can tell the user to use a different address.
  *
  * The list is derived live from the Activity Log — the same `send.bounce.*`
- * rows recorded by {@see Send_Logger} and {@see Webhook_Controller} — so there's
+ * rows recorded by {@see Send_Logger} and {@see Bounce_Recorder} — so there's
  * no second store to keep in sync. Enforcement is entirely local: the check is a
  * single indexed query on the log table, never a remote lookup. Because the log
  * is pruned on the retention horizon (10 days by default), suppression is

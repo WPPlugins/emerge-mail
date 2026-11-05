@@ -34,8 +34,6 @@ class Log_List_Table extends \WP_List_Table {
 			'severity'      => __( 'Severity', 'emerge-mail' ),
 			'type'          => __( 'Type', 'emerge-mail' ),
 			'provider'      => __( 'Provider', 'emerge-mail' ),
-			'mailbox_email' => __( 'Mailbox', 'emerge-mail' ),
-			'from_email'    => __( 'From', 'emerge-mail' ),
 			'to_email'      => __( 'Recipient', 'emerge-mail' ),
 			'subject'       => __( 'Subject', 'emerge-mail' ),
 		);
@@ -199,31 +197,6 @@ class Log_List_Table extends \WP_List_Table {
 			return '<span style="color:#646970;">—</span>';
 		}
 		return esc_html( \Emerge_Mail\Providers\Provider_Factory::display_name( $slug ) );
-	}
-
-	/**
-	 * @param array<string, mixed> $item
-	 */
-	protected function column_mailbox_email( $item ): string {
-		return $this->truncatable( (string) ( $item['mailbox_email'] ?? '' ) );
-	}
-
-	/**
-	 * @param array<string, mixed> $item
-	 */
-	protected function column_from_email( $item ): string {
-		return $this->truncatable( (string) ( $item['from_email'] ?? '' ) );
-	}
-
-	/**
-	 * Render a value that the column CSS truncates to a single line, with a
-	 * title attribute so the full (clipped) string is available on hover.
-	 */
-	private function truncatable( string $val ): string {
-		if ( '' === $val ) {
-			return '<span style="color:#646970;">—</span>';
-		}
-		return sprintf( '<span title="%s">%s</span>', esc_attr( $val ), esc_html( $val ) );
 	}
 
 	/**
