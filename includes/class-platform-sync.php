@@ -12,7 +12,9 @@ defined( 'ABSPATH' ) || exit;
  *  - contacts that stopped being subscribed on Emerge (unsubscribed from a
  *    campaign, bounced, complained) — fired as
  *    `emerge_mail_contact_status_changed` so local contact lists can follow;
- *    Emerge is the master copy of who may be emailed.
+ *    Emerge is the master copy of who may be emailed. Also contacts Emerge
+ *    resubscribed after lifting a bounce that rested on its own pre-send
+ *    check (status `subscribed`) — undo only a bounce, never an unsubscribe.
  *
  * Runs every few minutes, only while the site is connected to Emerge.
  */
@@ -116,7 +118,9 @@ class Platform_Sync {
 				 * Fires when Emerge reports a contact is no longer subscribed.
 				 *
 				 * @param string $email  The contact's address.
-				 * @param string $status `unsubscribed`, `bounced` or `complained`.
+				 * @param string $status `unsubscribed`, `bounced` or `complained` — or
+				 *                       `subscribed`: Emerge lifted a bounce that
+				 *                       rested on its own pre-send check.
 				 * @param string $at     When it changed on Emerge (ISO 8601).
 				 */
 				do_action(

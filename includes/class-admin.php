@@ -7,6 +7,8 @@ defined( 'ABSPATH' ) || exit;
 class Admin {
 
 	public const PAGE_SLUG          = 'emerge-mail';
+	// The old Settings page, merged into the top-level page in 2.3.0 — kept
+	// only as a redirect for bookmarks and links.
 	public const PAGE_SLUG_CONTROLS = 'emerge-mail-controls';
 	public const PAGE_SLUG_LOG      = 'emerge-mail-log';
 	public const SCREEN_ID          = 'toplevel_page_emerge-mail';
@@ -37,7 +39,6 @@ class Admin {
 		add_action( 'admin_notices', array( $this, 'notices' ) );
 		add_action( 'admin_notices', array( $this, 'failure_notice' ) );
 		add_action( 'admin_notices', array( $this, 'connect_nudge_notice' ) );
-		add_action( 'admin_post_emerge_mail_campaigns_toggle', array( $this, 'handle_campaigns_toggle' ) );
 		add_action( 'wp_ajax_emerge_mail_dismiss_connect_nudge', array( $this, 'ajax_dismiss_connect_nudge' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
 		add_filter(
@@ -112,17 +113,18 @@ class Admin {
 			'dashicons-email-alt',
 			85.1
 		);
+		// Settings is the menu's own page, so it's where "Emerge Mail" opens.
 		add_submenu_page(
 			self::PAGE_SLUG,
-			__( 'Senders', 'emerge-mail' ),
-			__( 'Senders', 'emerge-mail' ),
+			__( 'Settings', 'emerge-mail' ),
+			__( 'Settings', 'emerge-mail' ),
 			'manage_options',
 			self::PAGE_SLUG,
 			array( $this, 'render_page' )
 		);
 	}
 
-	/** Activity Log and Settings close the menu, after any module screens. */
+	/** Activity Log closes the menu, after any module screens. */
 	public function add_menu_tail(): void {
 		add_submenu_page(
 			self::PAGE_SLUG,
@@ -132,14 +134,21 @@ class Admin {
 			self::PAGE_SLUG_LOG,
 			array( $this, 'render_log' )
 		);
-		add_submenu_page(
-			self::PAGE_SLUG,
-			__( 'Settings', 'emerge-mail' ),
-			__( 'Settings', 'emerge-mail' ),
-			'manage_options',
-			self::PAGE_SLUG_CONTROLS,
-			array( $this, 'render_email_controls' )
-		);
+		// The old Settings page: still registered (WordPress refuses an
+		// unregistered page before any hook could redirect) but hidden, and
+		// sent on to Settings on load — before output — keeping its query.
+		$hook = add_submenu_page( '', __( 'Settings', 'emerge-mail' ), __( 'Settings', 'emerge-mail' ), 'manage_options', self::PAGE_SLUG_CONTROLS, '__return_null' );
+		if ( $hook ) {
+			add_action(
+				'load-' . $hook,
+				static function (): void {
+					// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- A read-only redirect.
+					$query = array_map( 'sanitize_text_field', wp_unslash( $_GET ) );
+					wp_safe_redirect( add_query_arg( array_merge( $query, array( 'page' => self::PAGE_SLUG ) ), admin_url( 'admin.php' ) ) );
+					exit;
+				}
+			);
+		}
 	}
 
 	public function handle_actions(): void {
@@ -152,6 +161,11 @@ class Admin {
 			return;
 		}
 
+		// The Settings page's one form: Sender settings, the site's direct
+		// connections (when shown), admin-notification suppression, bounces &
+		// complaints, newsletters on or off, and — with newsletters on — the
+		// campaign contacts and subscribe-form settings. Each part saves only when its fields were
+		// on the form.
 		if ( isset( $_POST['emerge_mail_save_settings'] ) ) {
 			check_admin_referer( 'emerge_mail_settings' );
 
@@ -183,26 +197,60 @@ class Admin {
 				$this->connections->set_labels( $labels );
 			}
 
-			$from_name = isset( $_POST['emerge_from_name'] )
-				? sanitize_text_field( wp_unslash( $_POST['emerge_from_name'] ) )
-				: '';
-
-			$settings = array(
-				'ignore_from'    => ! empty( $_POST['emerge_ignore_from'] ),
-				'reply_to_admin' => ! empty( $_POST['emerge_reply_to_admin'] ),
-				'from_name'      => $from_name,
-			);
-			// With Emerge connected, rotation is set in Emerge and the Throttle
-			// field isn't shown — keep the saved preference as it is.
-			if ( ! $this->platform->is_linked() ) {
-				$settings['throttle_bulk'] = ! empty( $_POST['emerge_throttle_bulk'] );
-				$settings['throttle_mode'] = isset( $_POST['emerge_throttle_mode'] )
-					? sanitize_key( wp_unslash( $_POST['emerge_throttle_mode'] ) )
-					: Settings::THROTTLE_MODE_ALWAYS;
+			$update = array();
+			// Sender settings — shown once there's something to send through.
+			if ( ! empty( $_POST['emerge_mail_sender_settings_fields'] ) ) {
+				$update['ignore_from']    = ! empty( $_POST['emerge_ignore_from'] );
+				$update['reply_to_admin'] = ! empty( $_POST['emerge_reply_to_admin'] );
+				$update['from_name']      = isset( $_POST['emerge_from_name'] )
+					? sanitize_text_field( wp_unslash( $_POST['emerge_from_name'] ) )
+					: '';
+				// With Emerge connected, rotation is set in Emerge and the
+				// Throttle field isn't shown — keep the saved preference.
+				if ( ! $this->platform->is_linked() ) {
+					$update['throttle_bulk'] = ! empty( $_POST['emerge_throttle_bulk'] );
+					$update['throttle_mode'] = isset( $_POST['emerge_throttle_mode'] )
+						? sanitize_key( wp_unslash( $_POST['emerge_throttle_mode'] ) )
+						: Settings::THROTTLE_MODE_ALWAYS;
+				}
 			}
-			$this->settings->update( $settings );
+			if ( ! empty( $_POST['emerge_mail_suppress_fields'] ) ) {
+				$update['suppressions'] = isset( $_POST['emerge_suppress'] ) && is_array( $_POST['emerge_suppress'] )
+					? array_map( 'strval', wp_unslash( $_POST['emerge_suppress'] ) ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validated against allowlist in Settings::update().
+					: array();
+			}
+			// The undeliverable-addresses box is only on the form while the
+			// site isn't connected to Emerge — keep its value otherwise.
+			if ( ! empty( $_POST['emerge_mail_suppress_bounced_field'] ) ) {
+				$update['suppress_bounced'] = ! empty( $_POST['emerge_mail_suppress_bounced'] );
+			}
+			if ( $update ) {
+				$this->settings->update( $update );
+			}
 
-			wp_safe_redirect( add_query_arg( 'updated', '1', menu_page_url( self::PAGE_SLUG, false ) ) );
+			// The newsletters module's fields on the same form.
+			if ( Campaigns_Module::is_loaded() && class_exists( '\\Emerge\\Campaigns\\Admin\\Settings_Screen' ) ) {
+				\Emerge\Campaigns\Admin\Settings_Screen::save_bounce_fields();
+				\Emerge\Campaigns\Admin\Settings_Screen::save_settings_fields();
+			}
+
+			// Newsletters on or off — after the module's own fields above have
+			// saved. Only while the box was on the form; turning them on
+			// needs Emerge connected (they send through it), turning off doesn't.
+			$saved = __( 'Settings saved.', 'emerge-mail' );
+			if ( ! empty( $_POST['emerge_mail_campaigns_field'] ) ) {
+				$want = ! empty( $_POST['emerge_mail_campaigns_enabled'] );
+				if ( $want && ! Campaigns_Module::is_enabled() && $this->platform->is_linked() ) {
+					Campaigns_Module::enable();
+					$saved = __( 'Settings saved. Newsletters & campaigns are on — Contacts, Templates, Automation and Campaigns are now in the Emerge Mail menu.', 'emerge-mail' );
+				} elseif ( ! $want && Campaigns_Module::is_enabled() ) {
+					Campaigns_Module::disable();
+					$saved = __( 'Settings saved. Newsletters & campaigns are off; your contacts and campaigns are kept for when you turn them back on.', 'emerge-mail' );
+				}
+			}
+
+			set_transient( 'emerge_mail_admin_success', $saved, 30 );
+			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
 			exit;
 		}
 
@@ -241,28 +289,6 @@ class Admin {
 			check_admin_referer( 'emerge_mail_recheck_' . $id );
 			$this->handle_recheck( $id );
 			// handle_recheck() always exits via redirect.
-		}
-
-		if ( isset( $_POST['emerge_mail_save_email_controls'] ) ) {
-			check_admin_referer( 'emerge_mail_email_controls' );
-			$raw = isset( $_POST['emerge_suppress'] ) && is_array( $_POST['emerge_suppress'] )
-				? array_map( 'strval', wp_unslash( $_POST['emerge_suppress'] ) ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validated against allowlist in Settings::update().
-				: array();
-			$update = array( 'suppressions' => (array) $raw );
-			// The undeliverable-addresses box is only on the form while the
-			// site isn't connected to Emerge — keep its value otherwise.
-			if ( ! empty( $_POST['emerge_mail_suppress_bounced_field'] ) ) {
-				$update['suppress_bounced'] = ! empty( $_POST['emerge_mail_suppress_bounced'] );
-			}
-			$this->settings->update( $update );
-			// The contacts' bounce options (newsletters module) share the
-			// "Bounces & complaints" section and this form.
-			if ( Campaigns_Module::is_loaded() && class_exists( '\\Emerge\\Campaigns\\Admin\\Settings_Screen' ) ) {
-				\Emerge\Campaigns\Admin\Settings_Screen::save_bounce_fields();
-			}
-			set_transient( 'emerge_mail_admin_success', __( 'Email settings updated.', 'emerge-mail' ), 30 );
-			wp_safe_redirect( add_query_arg( 'updated', '1', admin_url( 'admin.php?page=' . self::PAGE_SLUG_CONTROLS ) ) );
-			exit;
 		}
 
 		if ( isset( $_GET['page'] ) && self::PAGE_SLUG_LOG === $_GET['page'] ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
@@ -336,9 +362,6 @@ class Admin {
 				$result = new \WP_Error( 'emerge_no_admin_email', __( 'Set an Administration Email Address in WordPress settings first.', 'emerge-mail' ) );
 			} elseif ( Platform::CONNECTION_ID === $id ) {
 				$result = $this->platform->send( Orchestrator::test_message( $to, __( 'your Emerge senders', 'emerge-mail' ) ) );
-			} elseif ( str_starts_with( $id, Platform::CONNECTION_ID . ':' ) ) {
-				// One Emerge sender (the Senders table's row button).
-				$result = $this->platform->test_sender( substr( $id, strlen( Platform::CONNECTION_ID ) + 1 ), $to );
 			} else {
 				$result = $this->orchestrator->send_test( $id, $to );
 			}
@@ -583,30 +606,6 @@ class Admin {
 		wp_send_json_success();
 	}
 
-	/**
-	 * Turns the campaigns module on or off, from Email Settings.
-	 */
-	public function handle_campaigns_toggle(): void {
-		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'Sorry, you are not allowed to do that.', 'emerge-mail' ) );
-		}
-		check_admin_referer( 'emerge_mail_campaigns_toggle' );
-		$mode = isset( $_POST['mode'] ) ? sanitize_key( wp_unslash( $_POST['mode'] ) ) : '';
-
-		if ( 'enable' === $mode && ! $this->platform->is_linked() ) {
-			set_transient( 'emerge_mail_admin_error', __( 'Connect Emerge first — newsletters and campaigns send through it.', 'emerge-mail' ), 30 );
-		} elseif ( 'enable' === $mode ) {
-			Campaigns_Module::enable();
-			set_transient( 'emerge_mail_admin_success', __( 'Newsletters & campaigns are on — Contacts, Templates, Automation and Campaigns are now in the Emerge Mail menu.', 'emerge-mail' ), 30 );
-		} elseif ( 'disable' === $mode ) {
-			Campaigns_Module::disable();
-			set_transient( 'emerge_mail_admin_success', __( 'Newsletters & campaigns are off. Your contacts and campaigns are kept for when you turn them back on.', 'emerge-mail' ), 30 );
-		}
-
-		wp_safe_redirect( admin_url( 'admin.php?page=' . self::PAGE_SLUG_CONTROLS ) );
-		exit;
-	}
-
 	public function render_page(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
@@ -633,22 +632,13 @@ class Admin {
 		$platform_app_url = $this->platform->app_url();
 		$platform_connect_url       = $platform_linked ? '' : $this->platform->connect_url();
 		$platform_connect_popup_url = $platform_linked ? '' : $this->platform->connect_url( true );
-
-		include EMERGE_MAIL_PATH . 'admin/views/settings.php';
-	}
-
-	public function render_email_controls(): void {
-		if ( ! current_user_can( 'manage_options' ) ) {
-			return;
-		}
-		$enabled_keys           = $this->settings->get_suppressions();
-		$platform_linked        = $this->platform->is_linked();
-		$emerge_suppress_bounced = $this->settings->is_bounce_suppression_enabled();
+		$enabled_keys               = $this->settings->get_suppressions();
+		$emerge_suppress_bounced    = $this->settings->is_bounce_suppression_enabled();
 		// Bounces only arrive from Emerge or a direct connection made before
 		// 2.0 — with neither, the section has nothing to report or guard.
-		$emerge_show_bounces    = $platform_linked || ! empty( $this->connections->all() );
+		$emerge_show_bounces = $platform_linked || ! empty( $connections );
 
-		include EMERGE_MAIL_PATH . 'admin/views/email-controls.php';
+		include EMERGE_MAIL_PATH . 'admin/views/settings.php';
 	}
 
 	public function render_log(): void {
@@ -671,7 +661,6 @@ class Admin {
 			$screen_id,
 			array(
 				self::SCREEN_ID,
-				'emerge-mail_page_' . self::PAGE_SLUG_CONTROLS,
 				'emerge-mail_page_' . self::PAGE_SLUG_LOG,
 			),
 			true

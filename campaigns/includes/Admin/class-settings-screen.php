@@ -26,9 +26,8 @@ class Settings_Screen {
 	 * The contact sources the sync job knows how to pull from. Keyed by the
 	 * source identifier used in the database. `available` is true when the
 	 * underlying integration is actually wired up on this site (e.g. the
-	 * relevant plugin is active) — checkboxes for unavailable sources are
-	 * rendered disabled so users can see what's possible without being able
-	 * to toggle them on.
+	 * relevant plugin is active) — only those are shown in Settings; an
+	 * unavailable one keeps its saved choice for when its plugin is active.
 	 *
 	 * @return array<string, array{label: string, description: string, available: bool, unavailable_note: string}>
 	 */
@@ -115,21 +114,17 @@ class Settings_Screen {
 		return array_values( array_intersect( $allowed, (array) $stored ) );
 	}
 
-	public function handle_actions(): void {
-		if ( ! current_user_can( Plugin::CAPABILITY ) ) {
+	/**
+	 * Saves the Campaign contacts and subscribe-form fields render_sections()
+	 * puts on Emerge Mail's Settings form — one save for the whole page
+	 * (Admin::handle_actions has verified the nonce and capability). Only
+	 * when those fields were on the form.
+	 */
+	public static function save_settings_fields(): void {
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- Verified by the caller.
+		if ( empty( $_POST['emerge_mail_campaign_settings_fields'] ) ) {
 			return;
 		}
-		// Scope to the page these settings render on (Emerge Mail's Settings)
-		// so we don't fire on POSTs/GETs from unrelated admin screens.
-		if ( ! isset( $_GET['page'] ) || Admin_Menu::SETTINGS_PAGE !== sanitize_key( wp_unslash( $_GET['page'] ) ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			return;
-		}
-
-		if ( ! isset( $_POST['emerge_campaigns_save_settings'] ) ) {
-			return;
-		}
-		check_admin_referer( 'emerge_campaigns_settings' );
-
 		$allowed = array_keys( self::available_sources() );
 		$posted  = isset( $_POST['contact_sources'] ) && is_array( $_POST['contact_sources'] )
 			? array_map( 'sanitize_text_field', wp_unslash( (array) $_POST['contact_sources'] ) )
@@ -140,10 +135,7 @@ class Settings_Screen {
 		if ( isset( $_POST['subscribe_form'] ) ) {
 			update_option( Subscribe_Handler::OPTION_EMERGE_FORM, sanitize_text_field( wp_unslash( (string) $_POST['subscribe_form'] ) ), false );
 		}
-
-		set_transient( 'emerge_campaigns_success', __( 'Campaign settings saved.', 'emerge-mail' ), 30 );
-		wp_safe_redirect( admin_url( 'admin.php?page=' . Admin_Menu::SETTINGS_PAGE ) . '#campaigns-settings' );
-		exit;
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
 	}
 
 	/**
@@ -225,9 +217,10 @@ class Settings_Screen {
 	}
 
 	/**
-	 * The Campaigns sections of Emerge Mail's Settings page (Contacts,
-	 * Webhook / API) — each saves on its own. Bounce options are part of
-	 * Emerge Mail's own "Bounces & complaints" section (render_bounce_rows()).
+	 * The Campaigns sections of Emerge Mail's Settings page (Campaign
+	 * contacts, subscribe forms), rendered inside its one form and saved with
+	 * it (save_settings_fields()). Bounce options are part of Emerge Mail's
+	 * own "Bounces & complaints" section (render_bounce_rows()).
 	 */
 	public function render_sections(): void {
 		if ( ! current_user_can( Plugin::CAPABILITY ) ) {
@@ -236,18 +229,7 @@ class Settings_Screen {
 		$enabled = self::enabled_sources();
 		?>
 		<div id="campaigns-settings">
-			<?php
-			foreach ( array( 'emerge_campaigns_success', 'emerge_campaigns_error' ) as $notice_key ) {
-				$notice = get_transient( $notice_key );
-				if ( $notice ) {
-					delete_transient( $notice_key );
-					printf( '<div class="notice %s is-dismissible"><p>%s</p></div>', str_contains( $notice_key, 'error' ) ? 'notice-error' : 'notice-success', esc_html( (string) $notice ) );
-				}
-			}
-			?>
-
-			<form method="post">
-				<?php wp_nonce_field( 'emerge_campaigns_settings' ); ?>
+				<input type="hidden" name="emerge_mail_campaign_settings_fields" value="1" />
 
 				<h2><?php esc_html_e( 'Campaign contacts', 'emerge-mail' ); ?></h2>
 				<p class="description">
@@ -262,28 +244,24 @@ class Settings_Screen {
 									<legend class="screen-reader-text"><span><?php esc_html_e( 'Contact sources', 'emerge-mail' ); ?></span></legend>
 									<?php
 									foreach ( self::available_sources() as $key => $info ) :
-										$is_checked   = in_array( $key, $enabled, true );
-										$is_available = (bool) $info['available'];
-										?>
-										<label style="display:block; margin-bottom:6px;">
-											<input type="checkbox"
-												<?php if ( $is_available ) : ?>name="contact_sources[]"<?php endif; ?>
-												value="<?php echo esc_attr( $key ); ?>"
-												<?php checked( $is_checked ); ?>
-												<?php disabled( ! $is_available ); ?> />
-											<?php
-											// Preserve the saved-enabled state across saves when the
-											// source is currently unavailable (plugin deactivated).
-											if ( ! $is_available && $is_checked ) :
+										$is_checked = in_array( $key, $enabled, true );
+										// A source whose plugin isn't active isn't shown, but keeps
+										// its saved choice for when the plugin is (re)activated.
+										if ( ! $info['available'] ) :
+											if ( $is_checked ) :
 												?>
 												<input type="hidden" name="contact_sources[]" value="<?php echo esc_attr( $key ); ?>" />
-											<?php endif; ?>
+												<?php
+											endif;
+											continue;
+										endif;
+										?>
+										<label style="display:block; margin-bottom:6px;">
+											<input type="checkbox" name="contact_sources[]"
+												value="<?php echo esc_attr( $key ); ?>"
+												<?php checked( $is_checked ); ?> />
 											<strong><?php echo esc_html( $info['label'] ); ?></strong>
 											<span class="description"> — <?php echo esc_html( $info['description'] ); ?></span>
-											<?php if ( ! $is_available && '' !== $info['unavailable_note'] ) : ?>
-												<br />
-												<em class="description" style="color:#8a6d3b;"><?php echo esc_html( $info['unavailable_note'] ); ?></em>
-											<?php endif; ?>
 										</label>
 									<?php endforeach; ?>
 								</fieldset>
@@ -293,9 +271,6 @@ class Settings_Screen {
 				</table>
 
 				<?php $this->render_subscribe_forms_rows(); ?>
-
-				<?php submit_button( __( 'Save campaign settings', 'emerge-mail' ), 'primary', 'emerge_campaigns_save_settings' ); ?>
-			</form>
 		</div>
 		<?php
 	}

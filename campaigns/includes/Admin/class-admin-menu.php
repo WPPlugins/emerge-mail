@@ -36,7 +36,8 @@ class Admin_Menu {
 	/** Every Campaigns screen lives under Emerge Mail's menu. */
 	public const PARENT             = 'emerge-mail';
 	/** Emerge Mail's Settings page, which carries the Campaigns settings too. */
-	public const SETTINGS_PAGE      = 'emerge-mail-controls';
+	// Emerge Mail's Settings page — its top-level page since 2.3.0.
+	public const SETTINGS_PAGE      = 'emerge-mail';
 
 	private Contact_Edit_Screen $contact_screen;
 	private Automation_Edit_Screen $automation_screen;
@@ -67,7 +68,6 @@ class Admin_Menu {
 		add_action( 'admin_init', array( $this->contact_screen, 'handle_actions' ) );
 		add_action( 'admin_init', array( $this->automation_screen, 'handle_actions' ) );
 		add_action( 'admin_init', array( $this->campaign_screen, 'handle_actions' ) );
-		add_action( 'admin_init', array( $this->settings_screen, 'handle_actions' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
 		add_action( 'admin_notices', array( $this, 'platform_notice' ) );
 		// Keep Emerge Mail's top-level menu highlighted, and the
@@ -523,7 +523,7 @@ class Admin_Menu {
 				self::hook_prefix() . self::PAGE_AUTOMATIONS,
 				self::hook_prefix() . self::PAGE_CAMPAIGNS,
 				self::hook_prefix() . self::PAGE_NEWSLETTERS,
-				self::hook_prefix() . self::SETTINGS_PAGE,
+				'toplevel_page_' . self::SETTINGS_PAGE,
 				'admin_page_' . self::PAGE_CONTACT_EDIT,
 				'admin_page_' . self::PAGE_AUTOMATION_EDIT,
 				'admin_page_' . self::PAGE_CAMPAIGN_EDIT,

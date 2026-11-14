@@ -4,7 +4,7 @@ Tags: smtp, newsletter, email-marketing, gmail, transactional-email
 Requires at least: 5.9
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 2.2.0
+Stable tag: 2.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -52,7 +52,7 @@ Every bounce fires the `emerge_mail_bounce_received` action, and an `X-Emerge-Ma
 2. Open **Emerge Mail** in your admin sidebar and click **Connect Emerge**.
 3. Sign in to Emerge, or create a free account, and approve the connection.
 4. Add a sender in Emerge — your Gmail, Microsoft 365, SES, SMTP or email-provider account.
-5. Back in WordPress, send yourself a test from the **Senders** screen. That's it — your site's email now goes through Emerge.
+5. Back in WordPress, send yourself a test from **Emerge Mail → Settings** (Sender settings → Send a test email). That's it — your site's email now goes through Emerge.
 
 Want newsletters? Turn on **Newsletters & campaigns** under **Emerge Mail → Settings**.
 
@@ -80,7 +80,7 @@ Each campaign shows its totals in WordPress, and every number links to the full 
 
 = Can I customize the From name and Reply-To? =
 
-Yes, under **Emerge Mail → Senders → Sender settings**. The From address is your Emerge sender's.
+Yes, under **Emerge Mail → Settings → Sender settings**. The From address is your Emerge sender's.
 
 = Can I stop using Emerge later? =
 
@@ -106,14 +106,24 @@ If a mailbox is connected directly on your site rather than through Emerge, emai
 
 == Screenshots ==
 
-1. Senders: your Emerge plan, usage and senders, each with a send-test button.
+1. Settings: your Emerge account, sender settings, newsletters & campaigns, quiet admin notifications and bounce handling — all saved with one button.
 2. Connect Emerge: sign in to or create a free account and approve the connection.
-3. Settings: newsletters & campaigns, quiet admin notifications, and bounce handling.
+3. Sender settings: From name, Reply-To and From header, with a link to manage your senders in Emerge.
 4. Campaigns: one-time and recurring campaigns, with each one's live progress.
 5. Contacts: your audience at a glance, by status and segment.
 6. Activity Log: fallbacks, errors, bounces and suppressed notifications.
 
 == Changelog ==
+
+= 2.3.0 =
+* Changed: Settings is now the plugin's main screen. It starts with your Emerge account, then Sender settings, followed by newsletters & campaigns, admin notifications and bounces.
+* Changed: one Save button for the whole Settings screen, instead of separate buttons for email and campaign settings.
+* Changed: the Senders screen and its list of senders are gone — your senders are managed in Emerge. Sender settings links straight there, and has a "Send a test email" button.
+* Changed: when Emerge lifts a bounce it recorded without sending (the address's domain takes mail again), the contact is subscribed again here too. Unsubscribes and complaints are never undone.
+* Fixed: the Contacts screen's count of contacts from this site now counts only those that sync to Emerge, and says how many bounced or reported spam and stay on the site.
+* Changed: Campaign contacts only lists the sources whose plugin is active on your site (WooCommerce, MailPoet, Gravity Forms…). A source you'd turned on keeps that setting for when its plugin is active again.
+* Changed: newsletters & campaigns are turned on or off with a checkbox in Settings, saved with the rest of the screen, instead of their own button. Settings no longer shows the contact sync count.
+* Old links and bookmarks to the previous Settings screen still work.
 
 = 2.2.0 =
 * Changed: connecting to Emerge uses Emerge Connect, the same secure sign-in every Emerge integration uses. Sites already connected stay connected.
@@ -135,5 +145,5 @@ If a mailbox is connected directly on your site rather than through Emerge, emai
 
 == Upgrade Notice ==
 
-= 2.2.0 =
-Connecting to Emerge now uses Emerge Connect. Already connected? Nothing to do.
+= 2.3.0 =
+Settings is now the main screen, with your Emerge account and sender settings on it and one Save button. Senders are managed in Emerge.

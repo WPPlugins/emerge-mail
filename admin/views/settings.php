@@ -16,6 +16,9 @@
  * @var string $platform_app_url
  * @var string $platform_connect_url
  * @var string $platform_connect_popup_url
+ * @var array<int, string> $enabled_keys
+ * @var bool   $emerge_suppress_bounced
+ * @var bool   $emerge_show_bounces  Connected to Emerge, or sending through a direct connection.
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -34,7 +37,7 @@ foreach ( $connections as $emerge_conn ) {
 
 // Action icons (Send / Trash / Reconnect) used on each connection row.
 // Provider logos live in Provider_Factory::logo_svg() so they're shared
-// between the connect buttons and the Senders table.
+// between the connect buttons and the direct-connections table.
 $emerge_send_icon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
 	. '<line x1="22" y1="2" x2="11" y2="13"/>'
 	. '<polygon points="22 2 15 22 11 13 2 9 22 2"/>'
@@ -58,21 +61,26 @@ $emerge_reconnect_icon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="
 // the kses spec in two places.
 $emerge_allowed_svg = \Emerge_Mail\Providers\Provider_Factory::allowed_logo_tags();
 
+
+$emerge_definitions = Emerge_Mail\Suppression_Manager::definitions();
+$emerge_enabled_map = array_flip( $enabled_keys );
+$emerge_log_url     = admin_url( 'admin.php?page=' . Emerge_Mail\Admin::PAGE_SLUG_LOG );
+$emerge_log_link    = '<a href="' . esc_url( $emerge_log_url ) . '">' . esc_html__( 'Activity Log', 'emerge-mail' ) . '</a>';
+$emerge_link_kses   = array( 'a' => array( 'href' => array() ) );
+$emerge_senders_url = is_array( $platform_account ) ? (string) ( ( (array) ( $platform_account['links'] ?? array() ) )['senders'] ?? '' ) : '';
+
 ?>
 <div class="wrap">
 	<h1>
-		<?php esc_html_e( 'Emerge Mail', 'emerge-mail' ); ?>
+		<?php esc_html_e( 'Settings', 'emerge-mail' ); ?>
 		<a href="<?php echo esc_url( 'https://emerge-email.com/wp-mail/' ); ?>" target="_blank" rel="noopener noreferrer"
 			class="page-title-action" style="margin-left: 12px;">
 			<?php esc_html_e( 'Help &amp; docs', 'emerge-mail' ); ?>
 		</a>
 	</h1>
 
+	<?php // Emerge account first: connect, or the connected workspace, plan and usage. ?>
 	<?php include __DIR__ . '/emerge-card.php'; ?>
-
-	<?php if ( $platform_linked && is_array( $platform_account ) ) : ?>
-		<?php include __DIR__ . '/emerge-senders.php'; ?>
-	<?php endif; ?>
 
 	<?php
 	// Direct connections (Gmail, SMTP, SES… set up on the site itself) are
@@ -80,25 +88,17 @@ $emerge_allowed_svg = \Emerge_Mail\Providers\Provider_Factory::allowed_logo_tags
 	// sending through them — as the fallback once Emerge is connected, or
 	// on their own until it is — until they're removed in a later update.
 	?>
-	<?php if ( $emerge_has_connections ) : ?>
+	<?php // Only for sites still sending through them: once connected, Emerge sends and they're just a silent fallback. ?>
+	<?php if ( $emerge_has_connections && ! $platform_linked ) : ?>
 		<div class="notice notice-warning inline emerge-retire-note">
 			<p>
 				<strong><?php esc_html_e( 'Direct email connections are no longer supported', 'emerge-mail' ); ?></strong><br />
-				<?php
-				echo $platform_linked
-					? esc_html(
-						sprintf(
-							/* translators: %d: number of email connections */
-							_n( 'Your %d direct email connection is kept as a fallback for when Emerge can’t send, until a future update removes it. After that, WordPress’s default mail is the fallback. Add the same account as a sender in Emerge to keep using it.', 'Your %d direct email connections are kept as a fallback for when Emerge can’t send, until a future update removes them. After that, WordPress’s default mail is the fallback. Add the same accounts as senders in Emerge to keep using them.', count( $connections ), 'emerge-mail' ),
-							(int) count( $connections )
-						)
-					)
-					: esc_html__( 'Your site’s email still sends through the connections below, but they’ll stop working in a future update and new ones can’t be added. Connect Emerge above and add the same accounts as senders there — free for up to 300 emails a day.', 'emerge-mail' );
-				?>
+				<?php esc_html_e( 'Your site’s email still sends through the connections below, but they’ll stop working in a future update and new ones can’t be added. Connect Emerge above and add the same accounts as senders there — free for up to 300 emails a day.', 'emerge-mail' ); ?>
 			</p>
 		</div>
 	<?php endif; ?>
 
+	<?php // One form, one Save button for every section below. ?>
 	<form method="post">
 		<?php wp_nonce_field( 'emerge_mail_settings' ); ?>
 
@@ -321,7 +321,13 @@ $emerge_allowed_svg = \Emerge_Mail\Providers\Provider_Factory::allowed_logo_tags
 		<?php endif; ?>
 
 		<?php if ( $platform_linked || $emerge_has_connections ) : ?>
-		<h2><?php esc_html_e( 'Sender settings', 'emerge-mail' ); ?></h2>
+		<input type="hidden" name="emerge_mail_sender_settings_fields" value="1" />
+		<h2 id="sender-settings"><?php esc_html_e( 'Sender settings', 'emerge-mail' ); ?></h2>
+		<?php if ( $platform_linked ) : ?>
+			<p class="description">
+				<?php esc_html_e( 'Your site’s email goes out through your Emerge senders. Add, enable or reconnect them, and choose how sends rotate between them, in Emerge.', 'emerge-mail' ); ?>
+			</p>
+		<?php endif; ?>
 		<table class="form-table" role="presentation">
 			<tbody>
 				<tr>
@@ -409,7 +415,182 @@ $emerge_allowed_svg = \Emerge_Mail\Providers\Provider_Factory::allowed_logo_tags
 				</tr>
 			</tbody>
 		</table>
-		<?php submit_button( __( 'Save settings', 'emerge-mail' ), 'primary', 'emerge_mail_save_settings' ); ?>
+		<?php if ( $platform_linked ) : ?>
+			<p>
+				<?php if ( '' !== $emerge_senders_url ) : ?>
+					<a class="button" href="<?php echo esc_url( $emerge_senders_url ); ?>" target="_blank" rel="noopener noreferrer">
+						<?php esc_html_e( 'Manage senders in Emerge', 'emerge-mail' ); ?>
+						<span aria-hidden="true">↗</span>
+					</a>
+				<?php endif; ?>
+				<a class="button emerge-test-link" href="<?php echo esc_url( wp_nonce_url( add_query_arg( 'emerge_mail_test_send', \Emerge_Mail\Platform::CONNECTION_ID, menu_page_url( \Emerge_Mail\Admin::PAGE_SLUG, false ) ), 'emerge_mail_test_send_' . \Emerge_Mail\Platform::CONNECTION_ID ) ); ?>">
+					<?php esc_html_e( 'Send a test email', 'emerge-mail' ); ?>
+				</a>
+			</p>
 		<?php endif; ?>
+		<?php endif; ?>
+
+		<h2><?php esc_html_e( 'Newsletters & campaigns', 'emerge-mail' ); ?></h2>
+		<?php $emerge_campaigns_on = Emerge_Mail\Campaigns_Module::is_enabled(); ?>
+		<table class="form-table" role="presentation">
+			<tbody>
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Newsletters & campaigns', 'emerge-mail' ); ?></th>
+					<td>
+						<fieldset>
+							<legend class="screen-reader-text"><span><?php esc_html_e( 'Newsletters & campaigns', 'emerge-mail' ); ?></span></legend>
+							<?php if ( $platform_linked || $emerge_campaigns_on ) : ?>
+								<?php // Read on save only while the box can change: newsletters send through Emerge, so turning them on needs a connection (turning off doesn't). ?>
+								<input type="hidden" name="emerge_mail_campaigns_field" value="1" />
+							<?php endif; ?>
+							<label for="emerge_mail_campaigns_enabled">
+								<input type="checkbox" id="emerge_mail_campaigns_enabled" name="emerge_mail_campaigns_enabled" value="1"
+									<?php checked( $emerge_campaigns_on ); ?>
+									<?php disabled( ! $platform_linked && ! $emerge_campaigns_on ); ?>
+									<?php if ( $emerge_campaigns_on ) : ?>
+									onchange="if ( ! this.checked && ! window.confirm( '<?php echo esc_js( __( 'Turn off newsletters & campaigns? Once you save, their screens are hidden and scheduled sends and the contact sync stop; your contacts and campaigns are kept for when you turn them back on.', 'emerge-mail' ) ); ?>' ) ) { this.checked = true; }"
+									<?php endif; ?> />
+								<?php esc_html_e( 'Enable newsletters & campaigns', 'emerge-mail' ); ?>
+							</label>
+							<p class="description">
+								<?php
+								if ( $emerge_campaigns_on ) {
+									esc_html_e( 'Contacts, Templates, Automation and Campaigns are in the Emerge Mail menu; their settings are below.', 'emerge-mail' );
+								} elseif ( ! $platform_linked ) {
+									esc_html_e( 'Collect contacts from your site, build newsletters in the block editor, and send campaigns and automations through Emerge. Connect a free Emerge account above to turn them on.', 'emerge-mail' );
+								} else {
+									esc_html_e( 'Collect contacts from your site, build newsletters in the block editor, and send campaigns and automations through Emerge. Your contacts’ addresses and subscription status sync to your Emerge account.', 'emerge-mail' );
+								}
+								?>
+							</p>
+						</fieldset>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+
+
+		<input type="hidden" name="emerge_mail_suppress_fields" value="1" />
+		<h2><?php esc_html_e( 'Suppress WordPress Admin notifications', 'emerge-mail' ); ?></h2>
+		<p class="description">
+			<?php
+			echo wp_kses(
+				sprintf(
+					/* translators: %s: link to the Activity Log page, text "Activity Log". */
+					__( 'Suppress WordPress notifications sent to you as the site admin or post editor. Each checkbox you tick stops that notification from being sent and records it in the %s instead.', 'emerge-mail' ),
+					$emerge_log_link
+				),
+				$emerge_link_kses
+			);
+			?>
+		</p>
+		<table class="form-table" role="presentation">
+			<tbody>
+				<?php // One compact list, like Campaign contacts' "Sync from". ?>
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Suppress', 'emerge-mail' ); ?></th>
+					<td>
+						<fieldset>
+							<legend class="screen-reader-text"><span><?php esc_html_e( 'Notifications to suppress', 'emerge-mail' ); ?></span></legend>
+							<?php foreach ( $emerge_definitions as $emerge_key => $emerge_def ) : ?>
+								<label style="display:block; margin-bottom:6px;">
+									<input type="checkbox"
+										name="emerge_suppress[]"
+										value="<?php echo esc_attr( $emerge_key ); ?>"
+										<?php checked( isset( $emerge_enabled_map[ $emerge_key ] ) ); ?> />
+									<strong><?php echo esc_html( $emerge_def['label'] ); ?></strong>
+									<span class="description"> — <?php echo esc_html( $emerge_def['description'] ); ?></span>
+								</label>
+							<?php endforeach; ?>
+						</fieldset>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+
+		<?php
+		// One place for bounces and complaints, whichever part handles them:
+		// Emerge (collects them for everything it sends and stops sending to
+		// those addresses), the contacts (newsletters module) and this site's
+		// own wp_mail() guard, which only matters while email can go out
+		// without Emerge — not connected, or falling back.
+		$emerge_campaigns_on = Emerge_Mail\Campaigns_Module::is_loaded() && class_exists( '\\Emerge\\Campaigns\\Admin\\Settings_Screen' );
+		?>
+		<?php if ( $emerge_show_bounces ) : ?>
+		<h2 id="bounces"><?php esc_html_e( 'Bounces & complaints', 'emerge-mail' ); ?></h2>
+		<p class="description">
+			<?php
+			if ( $platform_linked ) {
+				esc_html_e( 'Emerge collects bounces and spam complaints from all your senders and stops sending to those addresses. Each one is reported back here every few minutes and recorded in the Activity Log.', 'emerge-mail' );
+			} else {
+				echo wp_kses(
+					sprintf(
+						/* translators: %s: link to the Activity Log page, text "Activity Log". */
+						__( 'Bounces and spam complaints your email connections report are recorded in the %s.', 'emerge-mail' ),
+						$emerge_log_link
+					),
+					$emerge_link_kses
+				);
+			}
+			if ( $emerge_campaigns_on ) {
+				echo ' ';
+				esc_html_e( 'The matching contact is updated too: hard bounces and complaints stop them being mailed and hide them from the default Contacts view; soft bounces are marked but kept mailable.', 'emerge-mail' );
+			}
+			?>
+		</p>
+		<p class="description">
+			<?php
+			echo wp_kses(
+				$emerge_campaigns_on
+					/* translators: 1: bounce action name, 2: record-bounce action name (both in code tags). */
+					? sprintf( __( 'For developers: every bounce fires %1$s. Other plugins can report a bounce for a contact by firing %2$s with the recipient email and bounce type.', 'emerge-mail' ), '<code>emerge_mail_bounce_received</code>', '<code>emerge_campaigns_record_bounce</code>' )
+					/* translators: %s: bounce action name in a code tag. */
+					: sprintf( __( 'For developers: every bounce fires %s.', 'emerge-mail' ), '<code>emerge_mail_bounce_received</code>' ),
+				array( 'code' => array() )
+			);
+			?>
+		</p>
+		<table class="form-table" role="presentation">
+			<tbody>
+				<?php if ( ! $platform_linked ) : ?>
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Undeliverable addresses', 'emerge-mail' ); ?></th>
+					<td>
+						<input type="hidden" name="emerge_mail_suppress_bounced_field" value="1" />
+						<label for="emerge_mail_suppress_bounced">
+							<input type="checkbox"
+								id="emerge_mail_suppress_bounced"
+								name="emerge_mail_suppress_bounced"
+								value="1"
+								<?php checked( $emerge_suppress_bounced ); ?> />
+							<?php esc_html_e( 'Stop sending to addresses that have hard-bounced or filed a spam complaint', 'emerge-mail' ); ?>
+						</label>
+						<p class="description">
+							<?php esc_html_e( 'When on, sending to a recipient with a recorded hard bounce or complaint is blocked: wp_mail() returns false and the reason is passed to the wp_mail_failed action.', 'emerge-mail' ); ?>
+							<?php esc_html_e( 'Addresses that soft-bounce repeatedly within a short period are treated as hard bounces.', 'emerge-mail' ); ?>
+						</p>
+					</td>
+				</tr>
+				<?php endif; ?>
+				<?php
+				if ( $emerge_campaigns_on ) {
+					\Emerge\Campaigns\Admin\Settings_Screen::render_bounce_rows();
+				}
+				?>
+			</tbody>
+		</table>
+		<?php endif; ?>
+
+		<?php
+		/**
+		 * Fires inside the Settings form, before its Save button — the
+		 * newsletters module renders its sections (campaign contacts,
+		 * subscribe forms) here; they save with the rest of the form.
+		 */
+		do_action( 'emerge_mail_settings_sections' );
+		?>
+
+		<?php submit_button( __( 'Save settings', 'emerge-mail' ), 'primary', 'emerge_mail_save_settings' ); ?>
 	</form>
+
 </div>

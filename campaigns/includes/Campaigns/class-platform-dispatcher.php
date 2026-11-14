@@ -93,7 +93,7 @@ class Platform_Dispatcher {
 		if ( ! $platform || ! $platform->is_linked() ) {
 			// No Emerge connection — nothing can send it. Pause and say why;
 			// resuming after connecting picks up exactly where it stopped.
-			$this->pause_with_notice( $campaign, __( 'Connect Emerge (Emerge Mail → Senders) to send campaigns — they go out through your Emerge senders.', 'emerge-mail' ) );
+			$this->pause_with_notice( $campaign, __( 'Connect Emerge (Emerge Mail → Settings) to send campaigns — they go out through your Emerge senders.', 'emerge-mail' ) );
 			return;
 		}
 

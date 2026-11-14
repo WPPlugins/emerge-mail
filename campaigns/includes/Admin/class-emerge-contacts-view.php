@@ -4,6 +4,7 @@ namespace Emerge\Campaigns\Admin;
 
 use Emerge\Campaigns\Contacts\Contact;
 use Emerge\Campaigns\Contacts\Contact_Repository;
+use Emerge\Campaigns\Contacts\Platform_Contact_Sync;
 use Emerge_Mail\Platform;
 
 defined( 'ABSPATH' ) || exit;
@@ -23,7 +24,10 @@ final class Emerge_Contacts_View {
 		$contacts_url = $platform->app_url() . '/dashboard/contacts';
 		$counts       = $platform->contact_counts();
 		$segments     = $platform->segments();
-		$from_site    = ( new Contact_Repository() )->count( array( 'status_not' => array( Contact::STATUS_ORPHANED ) ) );
+		$repository   = new Contact_Repository();
+		// What actually syncs to Emerge — the same statuses the push sends.
+		$from_site    = $repository->count( array( 'status_in' => Platform_Contact_Sync::SYNCED_STATUSES ) );
+		$kept_here    = $repository->count( array( 'status_in' => array( Contact::STATUS_BOUNCED, Contact::STATUS_COMPLAINED ) ) );
 
 		echo '<div class="wrap">';
 		echo '<h1 class="wp-heading-inline">' . esc_html__( 'Contacts', 'emerge-mail' ) . '</h1>';
@@ -45,7 +49,22 @@ final class Emerge_Contacts_View {
 				),
 				number_format_i18n( $from_site )
 			)
-		) . '</p>';
+		);
+		if ( $kept_here > 0 ) {
+			echo ' ' . esc_html(
+				sprintf(
+					/* translators: %s: number of contacts */
+					_n(
+						'%s contact that bounced or reported spam here stays on this site — Emerge keeps its own bounce record.',
+						'%s contacts that bounced or reported spam here stay on this site — Emerge keeps its own bounce record.',
+						$kept_here,
+						'emerge-mail'
+					),
+					number_format_i18n( $kept_here )
+				)
+			);
+		}
+		echo '</p>';
 
 		if ( is_wp_error( $counts ) ) {
 			printf( '<div class="notice notice-error inline"><p>%s</p></div>', esc_html( sprintf( /* translators: %s: error message. */ __( 'Couldn’t load contacts from Emerge: %s', 'emerge-mail' ), $counts->get_error_message() ) ) );

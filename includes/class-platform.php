@@ -385,17 +385,6 @@ class Platform {
 	}
 
 	/**
-	 * A test email through one of the workspace's senders (the Senders
-	 * screen's per-sender send). Returns the provider's message id.
-	 *
-	 * @return string|\WP_Error
-	 */
-	public function test_sender( string $sender_id, string $to ) {
-		$result = $this->request( 'POST', '/senders/' . rawurlencode( $sender_id ) . '/test', array( 'to' => $to ), true, 45 );
-		return is_wp_error( $result ) ? $result : (string) ( $result['providerMessageId'] ?? '' );
-	}
-
-	/**
 	 * The workspace's signup forms — `[ [ 'id', 'name', 'title', 'doubleOptIn', 'segment' ] ]`.
 	 *
 	 * @return array<int, array<string, mixed>>|\WP_Error

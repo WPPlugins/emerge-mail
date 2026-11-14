@@ -29,6 +29,13 @@ class Platform_Contact_Sync {
 	/** Contacts pushed per run (in Emerge-sized batches). */
 	private const MAX_PER_RUN = 5 * Platform::BATCH_SIZE;
 
+	/**
+	 * Local statuses that go up to Emerge. Orphaned contacts (their source
+	 * no longer knows them) and local bounces and complaints stay here —
+	 * only subscribe state goes up; Emerge holds its own bounce record.
+	 */
+	public const SYNCED_STATUSES = array( Contact::STATUS_SUBSCRIBED, Contact::STATUS_SOFT_BOUNCED, Contact::STATUS_UNSUBSCRIBED );
+
 	/** Emerge status → local status. */
 	private const FROM_PLATFORM = array(
 		'unsubscribed' => Contact::STATUS_UNSUBSCRIBED,
@@ -51,8 +58,20 @@ class Platform_Contact_Sync {
 		return \Emerge_Mail\Plugin::instance()->platform();
 	}
 
-	/** Emerge says this address may no longer be emailed. */
+	/**
+	 * Emerge says this address may no longer be emailed — or, `subscribed`,
+	 * that it lifted a bounce that rested on its own pre-send check (the
+	 * domain takes mail again): only a bounce is undone here, never an
+	 * unsubscribe or a complaint.
+	 */
 	public function apply_status( string $email, string $status ): void {
+		if ( 'subscribed' === $status ) {
+			$contact = '' !== $email ? $this->contacts->find_by_email( $email ) : null;
+			if ( $contact && Contact::STATUS_BOUNCED === $contact->status ) {
+				$this->contacts->update( $contact->id, array( 'status' => Contact::STATUS_SUBSCRIBED ) );
+			}
+			return;
+		}
 		$local = self::FROM_PLATFORM[ $status ] ?? '';
 		if ( '' === $local || '' === $email ) {
 			return;
@@ -95,9 +114,10 @@ class Platform_Contact_Sync {
 			$batch        = array();
 			foreach ( $rows as $row ) {
 				$status = (string) $row['status'];
-				// Orphaned contacts (their source no longer knows them) and
-				// local bounces aren't Emerge's to decide — only subscribe
-				// state goes up; Emerge holds its own bounce record.
+				// Only SYNCED_STATUSES go up.
+				if ( ! in_array( $status, self::SYNCED_STATUSES, true ) ) {
+					continue;
+				}
 				if ( in_array( $status, array( Contact::STATUS_SUBSCRIBED, Contact::STATUS_SOFT_BOUNCED ), true ) ) {
 					$status = 'subscribed';
 				} elseif ( Contact::STATUS_UNSUBSCRIBED === $status ) {

@@ -1,6 +1,6 @@
 <?php
 /**
- * The top of the Senders screen: a "Connect Emerge" card, or — once
+ * The top of the Settings screen: a "Connect Emerge" card, or — once
  * connected — the Emerge account section (workspace, plan, usage).
  *
  * @var bool                      $platform_linked

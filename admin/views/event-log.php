@@ -34,7 +34,7 @@ $list_table->prepare_items();
 <div class="wrap">
 	<h1>
 		<?php esc_html_e( 'Activity Log', 'emerge-mail' ); ?>
-		<a href="<?php echo esc_url( admin_url( 'admin.php?page=emerge-mail-controls' ) ); ?>" class="page-title-action" style="margin-left: 12px;">
+		<a href="<?php echo esc_url( admin_url( 'admin.php?page=' . \Emerge_Mail\Admin::PAGE_SLUG ) ); ?>" class="page-title-action" style="margin-left: 12px;">
 			<?php esc_html_e( 'Edit Settings', 'emerge-mail' ); ?>
 		</a>
 	</h1>

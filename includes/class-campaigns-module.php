@@ -123,34 +123,6 @@ final class Campaigns_Module {
 	}
 
 	/**
-	 * Contact sync progress for the Settings page: contacts sent to Emerge
-	 * so far, of all contacts. Null while the module isn't on or the site
-	 * isn't connected.
-	 *
-	 * @return array{synced: int, total: int}|null
-	 */
-	public static function contact_sync_progress(): ?array {
-		if ( ! self::$loaded || ! self::is_enabled() ) {
-			return null;
-		}
-		$platform = Plugin::instance()->platform();
-		if ( ! $platform || ! $platform->is_linked() ) {
-			return null;
-		}
-		global $wpdb;
-		$table = $wpdb->prefix . 'emerge_mail_contacts';
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table is $wpdb->prefix + a hard-coded suffix.
-		$total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" );
-		$parts = explode( '|', (string) get_option( 'emerge_mail_campaigns_contacts_cursor', '' ) );
-		if ( '' === ( $parts[0] ?? '' ) ) {
-			return array( 'synced' => 0, 'total' => $total );
-		}
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table is $wpdb->prefix + a hard-coded suffix; values bound via prepare.
-		$synced = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE updated_at < %s OR ( updated_at = %s AND id <= %d )", $parts[0], $parts[0], (int) ( $parts[1] ?? 0 ) ) );
-		return array( 'synced' => $synced, 'total' => $total );
-	}
-
-	/**
 	 * Turns the module off. Its data stays (under Emerge Mail's names) for
 	 * when it's turned back on; its scheduled jobs stop.
 	 */
