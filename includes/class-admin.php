@@ -618,15 +618,6 @@ class Admin {
 		$from_name        = $this->settings->get_from_name();
 		$site_name        = trim( (string) get_bloginfo( 'name' ) );
 		$connections      = $this->connections->all();
-		// Each provider gets two URLs: the no-popup variant is the
-		// fallback href on the link element (used if JS is disabled or
-		// the browser blocks the popup). The popup variant carries the
-		// `emerge_mail_popup=1` flag so the callback renders the
-		// self-closing completion page when JS opens it via window.open.
-		$gmail_url        = $this->oauth->authorize_url( 'gmail' );
-		$gmail_popup_url  = $this->oauth->authorize_url( 'gmail', true );
-		$ms_url           = $this->oauth->authorize_url( 'microsoft' );
-		$ms_popup_url     = $this->oauth->authorize_url( 'microsoft', true );
 		$platform_linked  = $this->platform->is_linked();
 		$platform_account = $platform_linked ? $this->platform->account() : null;
 		$platform_app_url = $this->platform->app_url();

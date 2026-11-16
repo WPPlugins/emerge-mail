@@ -5,129 +5,17 @@ namespace Emerge_Mail;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * OAuth PKCE + WP HTTP API calls to the stateless OAuth proxy.
+ * Token refresh for direct Gmail/Microsoft connections made before 2.0,
+ * through Emerge's OAuth proxy — they keep sending until the proxy is
+ * retired; they can no longer be added or reconnected (add the mailbox as a
+ * sender in Emerge instead). Also the popup completion page Platform's
+ * Emerge Connect sign-in uses (finish()).
  */
 class OAuth_Client {
-
-	private const TRANSIENT_PREFIX = 'emerge_oauth_';
 
 	public function __construct(
 		private readonly Settings $settings,
 	) {}
-
-	/**
-	 * @param bool $popup When true, the encoded return_url carries an
-	 *                    `emerge_mail_popup=1` flag so the proxy redirects the
-	 *                    popup back to our own admin page (same origin as the
-	 *                    opener), where maybe_complete_oauth() exchanges the code,
-	 *                    saves the connection, and renders a self-closing page
-	 *                    that signals the opener to reload. The redirect (rather
-	 *                    than the proxy's cross-origin postMessage bridge) keeps
-	 *                    completion same-origin, so it survives the provider
-	 *                    consent screen's Cross-Origin-Opener-Policy severing
-	 *                    window.opener. When false, the same redirect flow runs
-	 *                    full-page in the current tab.
-	 */
-	public function authorize_url( string $provider, bool $popup = false ): string {
-		$pkce       = Pkce::generate();
-		$session_id = wp_generate_uuid4();
-
-		$return_url = admin_url( 'admin.php?page=emerge-mail' );
-		if ( $popup ) {
-			$return_url = add_query_arg( 'emerge_mail_popup', '1', $return_url );
-		}
-		$state = Pkce::encode_state( $session_id, $return_url );
-
-		set_transient(
-			self::TRANSIENT_PREFIX . $session_id,
-			array( 'verifier' => $pkce['verifier'], 'provider' => $provider ),
-			15 * MINUTE_IN_SECONDS
-		);
-
-		$query = array(
-			'state'          => $state,
-			'code_challenge' => $pkce['challenge'],
-		);
-
-		return $this->base_url() . '/oauth/' . rawurlencode( $provider ) . '/authorize?' . http_build_query( $query );
-	}
-
-	public function register(): void {
-		add_action( 'admin_init', array( $this, 'maybe_complete_oauth' ) );
-	}
-
-	public function maybe_complete_oauth(): void {
-		if ( ! is_admin() || ! current_user_can( 'manage_options' ) ) {
-			return;
-		}
-
-		$code  = isset( $_GET['code'] ) ? sanitize_text_field( wp_unslash( $_GET['code'] ) ) : ''; // phpcs:ignore
-		$state = isset( $_GET['state'] ) ? sanitize_text_field( wp_unslash( $_GET['state'] ) ) : ''; // phpcs:ignore
-
-		// Emerge Connect's return trip is Platform::maybe_complete_link()'s.
-		if ( '' === $code || '' === $state || isset( $_GET['emerge_mail_connect'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			return;
-		}
-
-		$decoded  = Pkce::decode_state( $state );
-		$is_popup = ( $decoded && ! empty( $decoded['return_url'] ) )
-			? $this->return_url_is_popup( $decoded['return_url'] )
-			: false;
-
-		if ( ! $decoded ) {
-			self::finish( __( 'Invalid OAuth state.', 'emerge-mail' ), null, false );
-			return;
-		}
-
-		$session = get_transient( self::TRANSIENT_PREFIX . $decoded['id'] );
-		delete_transient( self::TRANSIENT_PREFIX . $decoded['id'] );
-
-		if ( ! is_array( $session ) || empty( $session['verifier'] ) || empty( $session['provider'] ) ) {
-			self::finish( __( 'OAuth session expired. Try connecting again.', 'emerge-mail' ), null, $is_popup );
-			return;
-		}
-
-		$provider     = (string) $session['provider'];
-		$redirect_uri = $this->callback_uri( $provider );
-		$tokens       = $this->exchange_code( $provider, $code, (string) $session['verifier'], $redirect_uri );
-
-		if ( is_wp_error( $tokens ) ) {
-			self::finish( $tokens->get_error_message(), null, $is_popup );
-			return;
-		}
-
-		$store = new Connection_Store( $this->settings );
-		// Direct connections can only be renewed, not added: signing in again
-		// to a mailbox that's already connected refreshes it; any other
-		// account goes through Emerge.
-		$known = false;
-		foreach ( $store->all() as $conn ) {
-			if ( ( $conn['provider'] ?? '' ) === ( $tokens['provider'] ?? '' ) && strtolower( (string) ( $conn['email'] ?? '' ) ) === strtolower( (string) ( $tokens['email'] ?? '' ) ) ) {
-				$known = true;
-				break;
-			}
-		}
-		if ( ! $known ) {
-			self::finish( __( 'New email connections can’t be added any more — connect Emerge and add this account as a sender there instead. To renew an existing connection, sign in to the same mailbox.', 'emerge-mail' ), null, $is_popup );
-			return;
-		}
-		$store->upsert_from_oauth( $tokens );
-		self::finish( null, __( 'Email account reconnected.', 'emerge-mail' ), $is_popup );
-	}
-
-	/**
-	 * @return array<string, mixed>|\WP_Error
-	 */
-	public function exchange_code( string $provider, string $code, string $verifier, string $redirect_uri ) {
-		return $this->post_json(
-			'/oauth/' . rawurlencode( $provider ) . '/token',
-			array(
-				'code'          => $code,
-				'code_verifier' => $verifier,
-				'redirect_uri'  => $redirect_uri,
-			)
-		);
-	}
 
 	/**
 	 * @return array{access_token: string, refresh_token: string, expiry: int, scope?: string}|\WP_Error
@@ -148,10 +36,6 @@ class OAuth_Client {
 			'expiry'        => (int) strtotime( (string) ( $result['expires_at'] ?? '' ) ),
 			'scope'         => (string) ( $result['scope'] ?? '' ),
 		);
-	}
-
-	public function callback_uri( string $provider ): string {
-		return $this->base_url() . '/oauth/' . rawurlencode( $provider ) . '/callback';
 	}
 
 	private function base_url(): string {
@@ -291,15 +175,5 @@ class OAuth_Client {
 </body>
 </html>
 		<?php
-	}
-
-	private function return_url_is_popup( string $return_url ): bool {
-		$parts = wp_parse_url( $return_url );
-		if ( ! is_array( $parts ) || empty( $parts['query'] ) ) {
-			return false;
-		}
-		$query = array();
-		parse_str( $parts['query'], $query );
-		return ! empty( $query['emerge_mail_popup'] );
 	}
 }

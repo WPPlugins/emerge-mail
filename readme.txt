@@ -4,7 +4,7 @@ Tags: smtp, newsletter, email-marketing, gmail, transactional-email
 Requires at least: 5.9
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 2.3.0
+Stable tag: 2.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -115,6 +115,11 @@ If a mailbox is connected directly on your site rather than through Emerge, emai
 
 == Changelog ==
 
+= 2.4.0 =
+* Changed: a direct Gmail or Microsoft connection made before 2.0 can no longer be reconnected on the site once its sign-in expires — connect Emerge and add the mailbox as a sender there. Connections that still work keep sending for now; they stop in a later update.
+* Changed: the Settings screen no longer prepares Gmail and Microsoft sign-in links on every visit.
+* Changed: segment membership lives only in Emerge. A contact added to or taken out of a segment by another plugin (the `emerge_campaigns_add_to_segment` / `emerge_campaigns_remove_from_segment` actions) is changed in Emerge right away, and the site no longer keeps its own copy — so a contact you take out of a segment in Emerge stays out. Membership recorded before the site was connected goes up once, with the first sync.
+
 = 2.3.0 =
 * Changed: Settings is now the plugin's main screen. It starts with your Emerge account, then Sender settings, followed by newsletters & campaigns, admin notifications and bounces.
 * Changed: one Save button for the whole Settings screen, instead of separate buttons for email and campaign settings.
@@ -144,6 +149,9 @@ If a mailbox is connected directly on your site rather than through Emerge, emai
 * New: send your site's email and newsletters through a free Emerge account, with bounce handling and newsletters & campaigns built in.
 
 == Upgrade Notice ==
+
+= 2.4.0 =
+Direct Gmail and Microsoft connections made before 2.0 can no longer be reconnected on the site: add those mailboxes as senders in Emerge.
 
 = 2.3.0 =
 Settings is now the main screen, with your Emerge account and sender settings on it and one Save button. Senders are managed in Emerge.

@@ -11,10 +11,12 @@ defined( 'ABSPATH' ) || exit;
  * Keeps this site's contacts and Emerge's in step, both ways, on Emerge
  * Mail's changes-feed schedule (Platform_Sync, every 10 minutes):
  *  - up: contacts added or changed here since the last run go to Emerge
- *    (subscribed / unsubscribed, names, and tags: their source's label and
- *    each static segment they're in — Emerge's segments) — the first run is
- *    the initial sync after switching to Emerge Mail. Addresses Emerge
- *    reports as suppressed are mirrored here.
+ *    (subscribed / unsubscribed, names, and their source's label as a
+ *    segment) — the first run is the initial sync after switching to Emerge
+ *    Mail. Addresses Emerge reports as suppressed are mirrored here.
+ *    Segment membership lives in Emerge: only membership added before the
+ *    site was connected waits here, goes up once as additions, and is then
+ *    cleared — later changes go straight to Emerge (Segment_Actions).
  *  - down: an unsubscribe, bounce or complaint Emerge records (from a
  *    campaign's List-Unsubscribe, a bounce report…) arrives as
  *    `emerge_mail_contact_status_changed` and is applied to the local
@@ -24,8 +26,10 @@ defined( 'ABSPATH' ) || exit;
 class Platform_Contact_Sync {
 
 	public const OPTION_CURSOR      = 'emerge_mail_campaigns_contacts_cursor';
-	/** Every tag name pushed so far, to take back the ones a contact loses. */
+	/** Before 2.4.0: every segment name pushed, to take back ones a contact lost. */
 	public const OPTION_PUSHED_TAGS = 'emerge_mail_campaigns_pushed_tags';
+	/** Set once membership already in Emerge has been cleared here (2.4.0). */
+	public const OPTION_SEGMENTS_IN_EMERGE = 'emerge_mail_campaigns_segments_in_emerge';
 	/** Contacts pushed per run (in Emerge-sized batches). */
 	private const MAX_PER_RUN = 5 * Platform::BATCH_SIZE;
 
@@ -93,6 +97,7 @@ class Platform_Contact_Sync {
 		if ( ! $platform || ! $platform->is_linked() ) {
 			return;
 		}
+		self::hand_segments_to_emerge();
 
 		global $wpdb;
 		$table = $wpdb->prefix . 'emerge_mail_contacts';
@@ -110,8 +115,8 @@ class Platform_Contact_Sync {
 			}
 
 			$segment_tags = $this->segment_tags( array_map( static fn( $r ) => (int) $r['id'], $rows ) );
-			$known_tags   = self::pushed_tags();
 			$batch        = array();
+			$pushed_ids   = array();
 			foreach ( $rows as $row ) {
 				$status = (string) $row['status'];
 				// Only SYNCED_STATUSES go up.
@@ -130,19 +135,16 @@ class Platform_Contact_Sync {
 				if ( '' !== $source_tag ) {
 					$tags[] = $source_tag;
 				}
-				$tags       = array_values( array_unique( $tags ) );
-				$known_tags = array_values( array_unique( array_merge( $known_tags, $tags ) ) );
-				$batch[]    = array(
+				$pushed_ids[] = (int) $row['id'];
+				$batch[]      = array(
 					'email'     => (string) $row['email'],
 					'status'    => $status,
 					'firstName' => (string) $row['first_name'],
 					'lastName'  => (string) $row['last_name'],
-					'segments'  => array(
-						'add'    => $tags,
-						// Tags this site has given out that the contact no
-						// longer has (left a segment, segment renamed).
-						'remove' => array_values( array_diff( self::pushed_tags(), $tags ) ),
-					),
+					// Additions only — never a removal, which would undo a
+					// change made in Emerge. (The source's segment is added
+					// again whenever the contact changes here.)
+					'segments'  => array( 'add' => array_values( array_unique( $tags ) ) ),
 				);
 			}
 
@@ -151,7 +153,7 @@ class Platform_Contact_Sync {
 				if ( is_wp_error( $result ) ) {
 					return; // Next run retries from the same cursor.
 				}
-				update_option( self::OPTION_PUSHED_TAGS, $known_tags, false );
+				self::clear_local_membership( $pushed_ids );
 				foreach ( (array) ( $result['suppressed'] ?? array() ) as $suppressed ) {
 					$this->apply_status( (string) ( $suppressed['email'] ?? '' ), (string) ( $suppressed['status'] ?? '' ) );
 				}
@@ -205,10 +207,40 @@ class Platform_Contact_Sync {
 		return $out;
 	}
 
-	/** @return array<int, string> Every tag name this site has pushed. */
-	private static function pushed_tags(): array {
-		$tags = get_option( self::OPTION_PUSHED_TAGS, array() );
-		return is_array( $tags ) ? array_values( array_map( 'strval', $tags ) ) : array();
+	/**
+	 * Membership that has reached Emerge isn't kept here: Emerge is where it
+	 * changes from then on.
+	 *
+	 * @param array<int, int> $contact_ids
+	 */
+	private static function clear_local_membership( array $contact_ids ): void {
+		global $wpdb;
+		$members = $wpdb->prefix . 'emerge_mail_segment_contacts';
+		foreach ( array_chunk( array_values( array_filter( array_map( 'absint', $contact_ids ) ) ), 500 ) as $chunk ) {
+			$placeholders = implode( ',', array_fill( 0, count( $chunk ), '%d' ) );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $members is $wpdb->prefix + literal suffix; $placeholders is a static list of %d matching $chunk.
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$members} WHERE contact_id IN ({$placeholders})", ...$chunk ) );
+		}
+	}
+
+	/**
+	 * Once, on a site that was already connected before 2.4.0: membership
+	 * the sync has already sent is in Emerge, so it's cleared here — kept,
+	 * it would put back anyone later taken out of a segment in Emerge.
+	 * Membership of contacts not yet sent stays and goes up with them.
+	 */
+	private static function hand_segments_to_emerge(): void {
+		if ( get_option( self::OPTION_SEGMENTS_IN_EMERGE ) ) {
+			return;
+		}
+		[ $after_at, $after_id ] = self::cursor();
+		global $wpdb;
+		$members  = $wpdb->prefix . 'emerge_mail_segment_contacts';
+		$contacts = $wpdb->prefix . 'emerge_mail_contacts';
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Tables are $wpdb->prefix + literal suffixes; values bound via prepare.
+		$wpdb->query( $wpdb->prepare( "DELETE m FROM {$members} m JOIN {$contacts} c ON c.id = m.contact_id WHERE c.updated_at < %s OR ( c.updated_at = %s AND c.id <= %d )", $after_at, $after_at, $after_id ) );
+		delete_option( self::OPTION_PUSHED_TAGS );
+		update_option( self::OPTION_SEGMENTS_IN_EMERGE, '1', false );
 	}
 
 	/**

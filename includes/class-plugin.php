@@ -70,7 +70,6 @@ final class Plugin {
 		$settings    = new Settings();
 		$connections = new Connection_Store( $settings );
 		$oauth       = new OAuth_Client( $settings );
-		$oauth->register();
 		$platform    = new Platform( $settings );
 		$platform->register();
 		$this->platform = $platform;

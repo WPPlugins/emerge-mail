@@ -7,10 +7,6 @@
  * @var string $from_name
  * @var string $site_name
  * @var array<int, array<string, mixed>> $connections
- * @var string $gmail_url
- * @var string $gmail_popup_url
- * @var string $ms_url
- * @var string $ms_popup_url
  * @var bool   $platform_linked
  * @var array<string, mixed>|null $platform_account
  * @var string $platform_app_url
@@ -252,32 +248,21 @@ $emerge_senders_url = is_array( $platform_account ) ? (string) ( ( (array) ( $pl
 								<?php
 								if ( 'expired' === ( $emerge_conn['status'] ?? '' ) ) :
 									$emerge_provider_id = (string) ( $emerge_conn['provider'] ?? '' );
-									if ( 'gmail' === $emerge_provider_id ) {
-										$emerge_reconnect_href  = $gmail_url;
-										$emerge_reconnect_popup = $gmail_popup_url;
-									} elseif ( 'microsoft' === $emerge_provider_id ) {
-										$emerge_reconnect_href  = $ms_url;
-										$emerge_reconnect_popup = $ms_popup_url;
-									} else {
-										// API-key providers have no OAuth flow to redirect
-										// to. The reconnect affordance re-validates the
-										// stored key and lifts the row back to active if it
-										// passes — useful when the failure was external (e.g.
-										// a provider IP allowlist) and the key itself is
-										// unchanged.
-										$emerge_reconnect_href  = '';
-										$emerge_reconnect_popup = '';
-									}
-									if ( '' !== $emerge_reconnect_href ) :
+									if ( 'gmail' === $emerge_provider_id || 'microsoft' === $emerge_provider_id ) :
+										// A Gmail or Microsoft sign-in can't be renewed here any
+										// more: the mailbox is added as a sender in Emerge.
 										?>
-										<a class="button button-small emerge-icon-button"
-											href="<?php echo esc_url( $emerge_reconnect_href ); ?>"
-											data-emerge-oauth-popup="<?php echo esc_url( $emerge_reconnect_popup ); ?>"
-											title="<?php esc_attr_e( 'Reconnect (sign in to the same mailbox to refresh tokens)', 'emerge-mail' ); ?>"
-											aria-label="<?php esc_attr_e( 'Reconnect', 'emerge-mail' ); ?>">
-											<?php echo wp_kses( $emerge_reconnect_icon, $emerge_allowed_svg ); ?>
-										</a>
+										<span class="description" style="display:inline-block;margin-right:6px;">
+											<?php esc_html_e( 'Can’t be reconnected — connect Emerge above and add this mailbox there.', 'emerge-mail' ); ?>
+										</span>
 									<?php else : ?>
+										<?php
+										// API-key providers have no sign-in to renew. This
+										// re-validates the stored key and lifts the row back to
+										// active if it passes — useful when the failure was
+										// external (e.g. a provider IP allowlist) and the key
+										// itself is unchanged.
+										?>
 										<a class="button button-small emerge-icon-button"
 											href="<?php echo esc_url( wp_nonce_url( add_query_arg( 'emerge_mail_recheck', $emerge_conn_id, menu_page_url( 'emerge-mail', false ) ), 'emerge_mail_recheck_' . $emerge_conn_id ) ); ?>"
 											title="<?php esc_attr_e( 'Re-check the saved key and reactivate if it is valid', 'emerge-mail' ); ?>"
