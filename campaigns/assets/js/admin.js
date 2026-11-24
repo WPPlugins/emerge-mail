@@ -13,9 +13,7 @@
 
 	ready( function () {
 		bindConfirmActions();
-		bindSegmentEditor();
 		bindAutomationEditor();
-		bindApiKeyField();
 	} );
 
 	function bindConfirmActions() {
@@ -28,133 +26,6 @@
 				}
 			} );
 		} );
-	}
-
-	// Webhook / API key field on the Settings screen: show/hide toggle and
-	// copy-to-clipboard. No-op on screens that don't render the field.
-	function bindApiKeyField() {
-		const field  = document.getElementById( 'emerge-campaigns-api-key' );
-		const toggle = document.getElementById( 'emerge-campaigns-api-key-toggle' );
-		const copy   = document.getElementById( 'emerge-campaigns-api-key-copy' );
-		if ( ! field || ! toggle || ! copy ) {
-			return;
-		}
-
-		toggle.addEventListener( 'click', function () {
-			const hidden = 'password' === field.type;
-			field.type = hidden ? 'text' : 'password';
-			toggle.textContent = hidden
-				? ( toggle.dataset.labelHide || 'Hide' )
-				: ( toggle.dataset.labelShow || 'View' );
-		} );
-
-		copy.addEventListener( 'click', function () {
-			function done() {
-				copy.textContent = copy.dataset.labelDone || 'Copied';
-				window.setTimeout( function () {
-					copy.textContent = copy.dataset.labelCopy || 'Copy';
-				}, 1500 );
-			}
-			if ( navigator.clipboard && navigator.clipboard.writeText ) {
-				navigator.clipboard.writeText( field.value ).then( done, function () {} );
-				return;
-			}
-			// Fallback for non-secure contexts where the async Clipboard API is unavailable.
-			const wasHidden = 'password' === field.type;
-			if ( wasHidden ) { field.type = 'text'; }
-			field.select();
-			try { document.execCommand( 'copy' ); done(); } catch ( e ) { /* ignore */ }
-			field.setSelectionRange( 0, 0 );
-			field.blur();
-			if ( wasHidden ) { field.type = 'password'; }
-		} );
-	}
-
-	function bindSegmentEditor() {
-		const wrapper = document.querySelector( '.emerge-segment-edit' );
-		if ( ! wrapper ) {
-			return;
-		}
-
-		// Toggle static / dynamic panes based on the type radio.
-		wrapper.querySelectorAll( 'input[name="type"]' ).forEach( function ( radio ) {
-			radio.addEventListener( 'change', function () {
-				togglePane( wrapper, radio.value );
-			} );
-		} );
-
-		// Rule builder (dynamic segments).
-		bindRuleBuilder( wrapper );
-	}
-
-	function togglePane( wrapper, type ) {
-		wrapper.querySelectorAll( '.emerge-segment-pane' ).forEach( function ( pane ) {
-			pane.hidden = ( pane.getAttribute( 'data-pane' ) !== type );
-		} );
-	}
-
-	function bindRuleBuilder( wrapper ) {
-		const tableBody = wrapper.querySelector( '.emerge-rules-table tbody' );
-		const addBtn    = wrapper.querySelector( '#emerge-add-rule' );
-		if ( ! tableBody || ! addBtn ) {
-			return;
-		}
-		// Schema is injected by the segment edit screen via
-		// wp_add_inline_script() — see class-segment-edit-screen.php::render().
-		const schema = ( window.emergeCampaignsRuleSchema && typeof window.emergeCampaignsRuleSchema === 'object' )
-			? window.emergeCampaignsRuleSchema
-			: {};
-
-		addBtn.addEventListener( 'click', function () {
-			const index = tableBody.querySelectorAll( '.emerge-rule-row' ).length;
-			tableBody.insertAdjacentHTML( 'beforeend', renderRuleRow( index, schema ) );
-		} );
-
-		tableBody.addEventListener( 'click', function ( e ) {
-			if ( ! e.target.classList.contains( 'emerge-remove-rule' ) ) { return; }
-			e.preventDefault();
-			const row = e.target.closest( '.emerge-rule-row' );
-			if ( row ) { row.remove(); }
-		} );
-
-		tableBody.addEventListener( 'change', function ( e ) {
-			if ( ! e.target.classList.contains( 'emerge-rule-field' ) ) { return; }
-			const row   = e.target.closest( '.emerge-rule-row' );
-			const field = e.target.value;
-			if ( ! row ) { return; }
-			const opSel  = row.querySelector( '.emerge-rule-op' );
-			const valCell = row.querySelector( '.emerge-rule-value' );
-			const info = schema[ field ] || { ops: [], values: null };
-			if ( opSel ) {
-				opSel.innerHTML = ( info.ops || [] )
-					.map( function ( op ) { return '<option value="' + op + '">' + op + '</option>'; } )
-					.join( '' );
-			}
-			if ( valCell ) {
-				const index = row.getAttribute( 'data-index' );
-				const name  = 'rules[' + index + '][value]';
-				if ( info.values && info.values.length ) {
-					valCell.outerHTML = '<select name="' + name + '" class="emerge-rule-value">'
-						+ info.values.map( function ( v ) { return '<option value="' + v + '">' + v + '</option>'; } ).join( '' )
-						+ '</select>';
-				} else {
-					valCell.outerHTML = '<input type="text" name="' + name + '" class="emerge-rule-value regular-text" value="" />';
-				}
-			}
-		} );
-	}
-
-	function renderRuleRow( index, schema ) {
-		const fieldOptions = Object.keys( schema ).map( function ( key ) {
-			return '<option value="' + key + '">' + ( schema[ key ].label || key ) + '</option>';
-		} ).join( '' );
-		return '<tr class="emerge-rule-row" data-index="' + index + '">'
-			+ '<td><select name="rules[' + index + '][field]" class="emerge-rule-field">'
-			+ '<option value="">— select —</option>' + fieldOptions + '</select></td>'
-			+ '<td><select name="rules[' + index + '][op]" class="emerge-rule-op"></select></td>'
-			+ '<td><input type="text" name="rules[' + index + '][value]" class="emerge-rule-value regular-text" value="" /></td>'
-			+ '<td><button type="button" class="button-link emerge-remove-rule">&times;</button></td>'
-			+ '</tr>';
 	}
 
 	function bindAutomationEditor() {

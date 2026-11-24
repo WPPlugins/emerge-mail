@@ -55,10 +55,15 @@ class Contact_Repository {
 
 		$existing = $this->find_by_email( $email );
 		if ( $existing ) {
-			$update = array(
-				'first_name' => isset( $data['first_name'] ) ? (string) $data['first_name'] : $existing->first_name,
-				'last_name'  => isset( $data['last_name'] ) ? (string) $data['last_name'] : $existing->last_name,
-			);
+			// Only a non-empty name replaces the one on file — a source with
+			// no name for this person (e.g. a guest order) doesn't blank it.
+			$update = array();
+			foreach ( array( 'first_name', 'last_name' ) as $key ) {
+				$value = isset( $data[ $key ] ) ? (string) $data[ $key ] : '';
+				if ( '' !== $value && $value !== $existing->{$key} ) {
+					$update[ $key ] = $value;
+				}
+			}
 			// Allow callers to refresh source linkage without changing it.
 			if ( ! empty( $data['source'] ) && '' === $existing->source ) {
 				$update['source']    = (string) $data['source'];
@@ -73,7 +78,11 @@ class Contact_Repository {
 				$update['status']          = Contact::STATUS_SUBSCRIBED;
 				$update['unsubscribed_at'] = null;
 			}
-			$this->update( $existing->id, $update );
+			// Nothing new: leave the row (and its updated_at, which decides
+			// what's pushed to Emerge next) alone.
+			if ( ! empty( $update ) ) {
+				$this->update( $existing->id, $update );
+			}
 			return $existing->id;
 		}
 
@@ -314,27 +323,6 @@ class Contact_Repository {
 			$ids = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$table} WHERE {$where}", $params ) );
 		}
 		return array_map( 'intval', (array) $ids );
-	}
-
-	/**
-	 * @param array<int, int> $ids
-	 * @return array<int, Contact>
-	 */
-	public function find_many_by_ids( array $ids ): array {
-		$ids = array_values( array_unique( array_filter( array_map( 'absint', $ids ) ) ) );
-		if ( empty( $ids ) ) {
-			return array();
-		}
-		global $wpdb;
-		$table        = self::table();
-		$placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
-		$sql          = "SELECT * FROM {$table} WHERE id IN ($placeholders)"; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $table is $wpdb->prefix + literal; $placeholders is a generated string of %d tokens matching count($ids).
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $sql built immediately above with %d placeholders only; $placeholders count matches $ids count.
-		$rows = $wpdb->get_results(
-			$wpdb->prepare( $sql, $ids ), // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- $sql built with %d placeholders only; ids bound through prepare.
-			ARRAY_A
-		);
-		return is_array( $rows ) ? array_map( fn( $r ) => $this->hydrate( $r ), $rows ) : array();
 	}
 
 	/**

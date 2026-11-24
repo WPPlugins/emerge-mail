@@ -116,7 +116,7 @@ class Contact_Edit_Screen {
 		if ( '' === $action ) {
 			return;
 		}
-		check_admin_referer( 'bulk-emerge_campaigns_contacts' );
+		check_admin_referer( 'bulk-emerge_mail_contacts' ); // WP_List_Table's nonce: bulk-{plural} (Contacts_List_Table).
 
 		$ids = isset( $_REQUEST['emerge_campaigns_contact'] ) && is_array( $_REQUEST['emerge_campaigns_contact'] ) // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 			? array_map( 'absint', wp_unslash( (array) $_REQUEST['emerge_campaigns_contact'] ) ) // phpcs:ignore WordPress.Security.NonceVerification.Recommended

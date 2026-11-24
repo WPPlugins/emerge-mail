@@ -2,11 +2,9 @@
  * Campaign edit screen — recurrence UI sync.
  *
  * Shows the right inline day selector (weekday for weekly, monthday for
- * monthly) when the user picks a recurrence frequency, and toggles the
- * Send time field's `required` state. The recurrence sweep uses
- * scheduled_at's time-of-day as the daily fire time, so a recurring
- * campaign without a Send time can't actually fire — hence the
- * conditional required.
+ * monthly) when the user picks a recurrence frequency. (Cadence is only on
+ * newsletters, whose send time is part of it — broadcasts have the separate
+ * date+time field.)
  *
  * Self-gates on the presence of `#recurrence`; safe to load on any
  * admin page (no-ops when the element isn't there).
@@ -18,26 +16,13 @@
 	}
 	var weekdaySpan  = document.querySelector( '.emerge-recurrence-weekday' );
 	var monthdaySpan = document.querySelector( '.emerge-recurrence-monthday' );
-	var sendTime     = document.getElementById( 'scheduled_at' );
-	var requiredMark = document.querySelector( '.emerge-send-time-required-marker' );
 
 	function sync() {
-		var isRecurring = '' !== sel.value;
 		if ( weekdaySpan ) {
 			weekdaySpan.style.display = ( 'weekly' === sel.value || 'biweekly' === sel.value ) ? '' : 'none';
 		}
 		if ( monthdaySpan ) {
 			monthdaySpan.style.display = ( 'monthly' === sel.value ) ? '' : 'none';
-		}
-		if ( sendTime ) {
-			if ( isRecurring ) {
-				sendTime.setAttribute( 'required', 'required' );
-			} else {
-				sendTime.removeAttribute( 'required' );
-			}
-		}
-		if ( requiredMark ) {
-			requiredMark.style.display = isRecurring ? '' : 'none';
 		}
 	}
 	sel.addEventListener( 'change', sync );

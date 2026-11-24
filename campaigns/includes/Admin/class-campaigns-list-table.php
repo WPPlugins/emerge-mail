@@ -220,13 +220,19 @@ class Campaigns_List_Table extends \WP_List_Table {
 				);
 			case 'scheduled_at':
 				// Broadcasts only — Newsletters use the series columns below.
-				return esc_html( $item->scheduled_at ?? '—' );
+				// Stored in UTC; shown in the site's timezone, like the edit screen.
+				return null === $item->scheduled_at
+					? '—'
+					: esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) strtotime( $item->scheduled_at . ' UTC' ) ) );
 			case 'finished_at':
 				// Handed to Emerge but not finished there yet: not finished.
 				if ( Campaign::STATUS_SENT !== Platform_Status::display_status( $item, Platform_Status::for_campaign( $item ) ) ) {
 					return '—';
 				}
-				return esc_html( $item->finished_at ?? '—' );
+				// Stored in the site's time (current_time( 'mysql' )).
+				return null === $item->finished_at
+					? '—'
+					: esc_html( mysql2date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $item->finished_at ) );
 
 			// Newsletters (hub) — series-wide aggregates across every issue.
 			case 'issues':

@@ -11,9 +11,9 @@ defined( 'ABSPATH' ) || exit;
  * Keeps this site's contacts and Emerge's in step, both ways, on Emerge
  * Mail's changes-feed schedule (Platform_Sync, every 10 minutes):
  *  - up: contacts added or changed here since the last run go to Emerge
- *    (subscribed / unsubscribed, names, and their source's label as a
- *    segment) — the first run is the initial sync after switching to Emerge
- *    Mail. Addresses Emerge reports as suppressed are mirrored here.
+ *    (subscribed / unsubscribed, names, and — the first time a contact goes
+ *    up — their source's label as a segment) — the first run is the initial
+ *    sync after switching to Emerge Mail. Addresses Emerge reports as suppressed are mirrored here.
  *    Segment membership lives in Emerge: only membership added before the
  *    site was connected waits here, goes up once as additions, and is then
  *    cleared — later changes go straight to Emerge (Segment_Actions).
@@ -107,7 +107,7 @@ class Platform_Contact_Sync {
 			// Only rows last changed before this second: updated_at has
 			// one-second resolution, so a change landing in the same second
 			// as the cursor could otherwise sort behind it and never go up.
-			$sql = "SELECT id, email, status, first_name, last_name, source, updated_at FROM {$table} WHERE ( updated_at > %s OR ( updated_at = %s AND id > %d ) ) AND updated_at < %s ORDER BY updated_at ASC, id ASC LIMIT %d"; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $table is $wpdb->prefix + literal suffix.
+			$sql = "SELECT id, email, status, first_name, last_name, source, created_at, updated_at FROM {$table} WHERE ( updated_at > %s OR ( updated_at = %s AND id > %d ) ) AND updated_at < %s ORDER BY updated_at ASC, id ASC LIMIT %d"; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $table is $wpdb->prefix + literal suffix.
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $sql built above with placeholders only; values bound via prepare.
 			$rows = $wpdb->get_results( $wpdb->prepare( $sql, $after_at, $after_at, $after_id, current_time( 'mysql' ), Platform::BATCH_SIZE ), ARRAY_A );
 			if ( empty( $rows ) ) {
@@ -131,7 +131,11 @@ class Platform_Contact_Sync {
 					continue;
 				}
 				$tags = $segment_tags[ (int) $row['id'] ] ?? array();
-				$source_tag = self::source_tag( (string) $row['source'] );
+				// The source's segment only on the contact's first trip up
+				// (added since the last contact pushed). Emerge creates a
+				// segment it's sent by name, so sending it with every change
+				// put back a source segment deleted in Emerge.
+				$source_tag = self::is_first_push( (string) $row['created_at'], (int) $row['id'], $after_at, $after_id ) ? self::source_tag( (string) $row['source'] ) : '';
 				if ( '' !== $source_tag ) {
 					$tags[] = $source_tag;
 				}
@@ -142,8 +146,7 @@ class Platform_Contact_Sync {
 					'firstName' => (string) $row['first_name'],
 					'lastName'  => (string) $row['last_name'],
 					// Additions only — never a removal, which would undo a
-					// change made in Emerge. (The source's segment is added
-					// again whenever the contact changes here.)
+					// change made in Emerge.
 					'segments'  => array( 'add' => array_values( array_unique( $tags ) ) ),
 				);
 			}
@@ -163,6 +166,17 @@ class Platform_Contact_Sync {
 			update_option( self::OPTION_CURSOR, $last['updated_at'] . '|' . $last['id'], false );
 			$moved += count( $rows );
 		}
+	}
+
+	/**
+	 * Whether a contact goes up for the first time: created after the last
+	 * contact pushed (the cursor — its updated_at and id; the epoch before
+	 * the first sync). A contact created in the cursor's second counts as new
+	 * unless it is the cursor's own row.
+	 */
+	public static function is_first_push( string $created_at, int $id, string $cursor_at, int $cursor_id ): bool {
+		$order = strcmp( $created_at, $cursor_at );
+		return '' === $created_at || $order > 0 || ( 0 === $order && $id > $cursor_id );
 	}
 
 	/**

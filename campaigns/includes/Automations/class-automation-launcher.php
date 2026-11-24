@@ -11,9 +11,9 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Creates + starts the broadcast campaign for one automation firing — shared
  * by Post_Trigger (automatic "new post published" firing) and the manual
- * "Send now" action on the automation edit screen. A Campaign has no concept
- * of the triggering post (or lack of one); `$label` only ever feeds the
- * admin-facing campaign name.
+ * "Send now" action on the automation edit screen. `$label` only feeds the
+ * admin-facing campaign name; the triggering post, when there is one, is
+ * linked to the campaign through its automation run, for {{post_title}}.
  */
 final class Automation_Launcher {
 
@@ -28,9 +28,10 @@ final class Automation_Launcher {
 	}
 
 	/**
+	 * @param int $post_id The post that triggered it; 0 for a manual "Send now".
 	 * @return int The new campaign id, or 0 if creation failed.
 	 */
-	public function launch( Automation $automation, string $label ): int {
+	public function launch( Automation $automation, string $label, int $post_id = 0 ): int {
 		$campaign_id = $this->campaigns->create(
 			array(
 				/* translators: 1: automation name, 2: triggering post title or manual-send label. */
@@ -43,7 +44,7 @@ final class Automation_Launcher {
 				'platform_segment' => $automation->platform_segment,
 				// Same fallback the (human-facing) campaign form's placeholder
 				// text already implies when its own From fields are left blank.
-				'from_name'   => '' !== $automation->from_name ? $automation->from_name : get_bloginfo( 'name' ),
+				'from_name'   => '' !== $automation->from_name ? $automation->from_name : wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ),
 				'from_email'  => '' !== $automation->from_email ? $automation->from_email : get_option( 'admin_email' ),
 				'status'      => Campaign::STATUS_DRAFT,
 				// Left as the default Campaign::SOURCE_MANUAL (not tagged
@@ -55,6 +56,10 @@ final class Automation_Launcher {
 		);
 
 		if ( $campaign_id > 0 ) {
+			// Before start(), so the campaign's first render can already find it.
+			if ( $post_id > 0 ) {
+				$this->automations->set_run_campaign( $automation->id, $post_id, $campaign_id );
+			}
 			$this->campaign_manager->start( $campaign_id );
 		}
 

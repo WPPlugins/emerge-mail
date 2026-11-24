@@ -99,10 +99,18 @@ class Platform_Dispatcher {
 
 		$template = $this->templates->find( $campaign->template_id );
 		if ( ! $template ) {
-			// Template was deleted after snapshot — mark the whole campaign failed.
+			// Template was deleted after snapshot — the campaign fails. Set
+			// directly: finalize() would call a campaign with nothing counted
+			// (every Emerge-segment one) "sent".
 			$pending = $this->sends->pending_count( $campaign_id );
 			$this->campaigns->increment_counts( $campaign_id, 0, $pending );
-			$this->manager->finalize( $campaign_id );
+			$this->campaigns->update(
+				$campaign_id,
+				array(
+					'status'      => Campaign::STATUS_FAILED,
+					'finished_at' => current_time( 'mysql' ),
+				)
+			);
 			return;
 		}
 
@@ -173,9 +181,9 @@ class Platform_Dispatcher {
 	 */
 	private function process_audience( Platform $platform, Campaign $campaign, $template ): void {
 		$issue    = $this->campaigns->recurrence_issue_number( $campaign );
-		$rendered = $this->renderer->render( $template, $this->merge_tags->context_for_emerge_audience( $issue ) );
-		$html     = self::normalize_tags( $rendered['html'] );
-		$subject  = self::normalize_tags( $rendered['subject'] );
+		$rendered = $this->renderer->render( $template, array_merge( $this->merge_tags->context_for_emerge_audience( $issue ), $this->merge_tags->campaign_post_tags( $campaign->id ) ) );
+		$html     = Merge_Tags::normalize_tags( $rendered['html'] );
+		$subject  = Merge_Tags::normalize_tags( $rendered['subject'] );
 
 		// Launched by a "new post published" automation: it goes out as a run
 		// of that automation in Emerge.
@@ -224,6 +232,11 @@ class Platform_Dispatcher {
 		}
 		$total    = 0;
 		if ( is_wp_error( $launched ) ) {
+			// Another run launched it first (overlapping batches) — that run
+			// records the counts and finishes the campaign.
+			if ( 'emerge_platform_not_draft' === $launched->get_error_code() ) {
+				return;
+			}
 			// An empty audience isn't something a retry fixes — finish with 0.
 			if ( 'emerge_platform_no_recipients' !== $launched->get_error_code() ) {
 				$this->handle_error( $campaign, $launched );
@@ -258,6 +271,7 @@ class Platform_Dispatcher {
 	private function hand_over( Campaign $campaign, int $batch_size, callable $send ): bool {
 		$campaign_id      = $campaign->id;
 		$issue_number     = $this->campaigns->recurrence_issue_number( $campaign );
+		$post_tags        = $this->merge_tags->campaign_post_tags( $campaign->id );
 		$target_parent_id = $campaign->target_parent_id();
 
 		for ( $i = 0; $i < self::MAX_BATCHES_PER_RUN; $i++ ) {
@@ -291,7 +305,7 @@ class Platform_Dispatcher {
 					continue;
 				}
 
-				$context = $this->merge_tags->context_for_contact( $contact, (string) $row['token'], $issue_number );
+				$context = array_merge( $this->merge_tags->context_for_contact( $contact, (string) $row['token'], $issue_number ), $post_tags );
 				unset( $context['tracking_pixel'] ); // Emerge tracks opens itself.
 				$email              = strtolower( $contact->email );
 				$send_ids[ $email ] = $send_id;
@@ -365,15 +379,15 @@ class Platform_Dispatcher {
 	 * @return true|\WP_Error
 	 */
 	private function create_round( Platform $platform, Campaign $campaign, $template ) {
-		$rendered = $this->renderer->render( $template, $this->merge_tags->context_for_platform() );
+		$rendered = $this->renderer->render( $template, array_merge( $this->merge_tags->context_for_platform(), $this->merge_tags->campaign_post_tags( $campaign->id ) ) );
 		$round    = $campaign->platform_round + 1;
 
 		$result = $platform->upsert_campaign(
 			array(
 				'externalId'      => 'campaign-' . $campaign->id . '-' . $round,
 				'name'            => $round > 1 ? sprintf( '%s (%d)', $campaign->name, $round ) : $campaign->name,
-				'subject'         => self::normalize_tags( $rendered['subject'] ),
-				'html'            => self::normalize_tags( $rendered['html'] ),
+				'subject'         => Merge_Tags::normalize_tags( $rendered['subject'] ),
+				'html'            => Merge_Tags::normalize_tags( $rendered['html'] ),
 				'fromName'        => '' !== $campaign->from_name ? $campaign->from_name : wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ),
 				// Emerge sends from its sender's address; the campaign's own
 				// email (the "Reply-to email" field) takes the replies.
@@ -400,17 +414,6 @@ class Platform_Dispatcher {
 		return true;
 	}
 
-	/**
-	 * Campaign merge tags are case-insensitive; Emerge's lookup isn't — send
-	 * every `{{ Tag }}` as `{{tag}}`, matching the lowercase merge-data keys.
-	 */
-	private static function normalize_tags( string $text ): string {
-		return (string) preg_replace_callback(
-			'/\{\{\s*([a-z0-9_]+)\s*\}\}/i',
-			static fn( array $m ): string => '{{' . strtolower( $m[1] ) . '}}',
-			$text
-		);
-	}
 
 	/**
 	 * Emerge unreachable or busy → try again shortly; anything Emerge says

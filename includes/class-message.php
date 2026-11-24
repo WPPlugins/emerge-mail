@@ -321,14 +321,18 @@ class Message {
 	 * Accepts the same shapes as wp_mail's $attachments parameter:
 	 *   - array of file paths
 	 *   - array of [filename => path] (explicit attachment filename)
-	 *   - comma-separated string of paths
+	 *   - a string of paths, one per line (as wp_mail() takes them), or
+	 *     comma-separated
 	 *
 	 * @param mixed $attachments
 	 * @return array<int, array{path: string, filename: string, mime: string}>
 	 */
 	private static function parse_attachments( $attachments ): array {
 		if ( is_string( $attachments ) ) {
-			$attachments = array_values( array_filter( array_map( 'trim', explode( ',', $attachments ) ) ) );
+			// wp_mail() splits a string on newlines; commas are this plugin's
+			// older extra — used only when the string isn't one file's path.
+			$separator   = str_contains( $attachments, "\n" ) || is_readable( trim( $attachments ) ) ? "\n" : ',';
+			$attachments = array_values( array_filter( array_map( 'trim', explode( $separator, str_replace( "\r\n", "\n", $attachments ) ) ) ) );
 		}
 		if ( ! is_array( $attachments ) ) {
 			return array();

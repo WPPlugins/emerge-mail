@@ -10,15 +10,6 @@
    row for "new user registered"). */
 .emerge-automation-pane[hidden] { display: none; }
 
-.emerge-rules-table { max-width: 800px; }
-.emerge-rules-table th, .emerge-rules-table td { vertical-align: middle; }
-.emerge-rules-table .emerge-remove-rule {
-	font-size: 18px;
-	line-height: 1;
-	color: #646970;
-}
-.emerge-rules-table .emerge-remove-rule:hover { color: #b32d2e; }
-
 /* Automation: per-taxonomy type-to-search term picker (Taxonomies section). */
 .emerge-term-suggest {
 	position: relative;

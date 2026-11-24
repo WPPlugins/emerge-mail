@@ -96,21 +96,4 @@ class Event_Repository {
 		) : array();
 	}
 
-	/**
-	 * Latest events for a contact (across all campaigns), used by the
-	 * per-contact send-history panel. Limited to keep payloads bounded.
-	 *
-	 * @return array<int, array<string, mixed>>
-	 */
-	public function find_for_contact( int $contact_id, int $limit = 100 ): array {
-		global $wpdb;
-		$table = self::table();
-		$sql   = "SELECT * FROM {$table} WHERE contact_id = %d ORDER BY id DESC LIMIT %d"; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $table is $wpdb->prefix + literal suffix.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $sql built immediately above with %d placeholders only; $table is $wpdb->prefix + literal suffix; user params bound via prepare.
-		$rows = $wpdb->get_results(
-			$wpdb->prepare( $sql, $contact_id, max( 1, $limit ) ), // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- $sql built with %d placeholders only; values bound through prepare.
-			ARRAY_A
-		);
-		return is_array( $rows ) ? $rows : array();
-	}
 }

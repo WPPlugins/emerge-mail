@@ -161,13 +161,6 @@ class Log_Store {
 		// phpcs:enable
 	}
 
-	public static function drop_table(): void {
-		global $wpdb;
-		$table = self::table_name();
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix + literal.
-		$wpdb->query( "DROP TABLE IF EXISTS {$table}" );
-	}
-
 	/**
 	 * Persist an event entry. Fires `emerge_mail_event_logged` with the
 	 * hydrated Event after a successful insert.
@@ -351,73 +344,6 @@ class Log_Store {
 	}
 
 	/**
-	 * Aggregate successful sends in the window (since, until], grouped by the
-	 * connection identity (provider + mailbox + from). Feeds the daily usage
-	 * report, which used to read a dedicated counter option — now it's derived
-	 * straight from the log's `send.success` rows.
-	 *
-	 * @return array<int, array{provider: string, mailbox_email: string, from_email: string, count: int}>
-	 */
-	public function aggregate_sends( int $since, int $until ): array {
-		global $wpdb;
-		$table = self::table_name();
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; values bound via prepare.
-		$rows = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT provider, mailbox_email, from_email, COUNT(*) AS cnt
-				 FROM {$table}
-				 WHERE type = %s AND created_at > %d AND created_at <= %d
-				 GROUP BY provider, mailbox_email, from_email",
-				Send_Event_Types::SENT,
-				$since,
-				$until
-			),
-			ARRAY_A
-		);
-		// phpcs:enable
-		if ( ! is_array( $rows ) ) {
-			return array();
-		}
-		return array_map(
-			static function ( $r ): array {
-				return array(
-					'provider'      => (string) ( $r['provider'] ?? '' ),
-					'mailbox_email' => (string) ( $r['mailbox_email'] ?? '' ),
-					'from_email'    => (string) ( $r['from_email'] ?? '' ),
-					'count'         => (int) ( $r['cnt'] ?? 0 ),
-				);
-			},
-			$rows
-		);
-	}
-
-	/**
-	 * Find the most recent successful-send row carrying a given provider
-	 * message id. Used to correlate an inbound webhook bounce back to the
-	 * original send so the bounce row inherits its connection / subject /
-	 * mailbox / from. Returns null when there's no match.
-	 *
-	 * @return array<string, mixed>|null
-	 */
-	public function find_by_message_id( string $message_id ): ?array {
-		if ( '' === $message_id ) {
-			return null;
-		}
-		global $wpdb;
-		$table = self::table_name();
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix; values bound via prepare.
-		$row = $wpdb->get_row(
-			$wpdb->prepare(
-				"SELECT * FROM {$table} WHERE message_id = %s AND type = %s ORDER BY id DESC LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				$message_id,
-				Send_Event_Types::SENT
-			),
-			ARRAY_A
-		);
-		return is_array( $row ) ? $row : null;
-	}
-
-	/**
 	 * Fetch a single row by id, or null when it doesn't exist.
 	 *
 	 * @return array<string, mixed>|null
@@ -479,55 +405,6 @@ class Log_Store {
 		// phpcs:enable
 
 		return $deleted;
-	}
-
-	/**
-	 * Find the most recent successful-send row to a given recipient, optionally
-	 * narrowed by the sending mailbox and original subject. Backs bounce
-	 * correlation for transports that can't round-trip a provider message id —
-	 * notably the Gmail bridge, whose DSNs carry only the recipient, mailbox,
-	 * and original subject. Matching is gated on recipient (+ mailbox when
-	 * known); the subject is a tiebreaker, not a filter, because DSN subject
-	 * parsing is lossy. Returns null when nothing matches — i.e. the bounce is
-	 * for mail we never sent through a connected mailbox.
-	 *
-	 * @return array<string, mixed>|null
-	 */
-	public function find_sent( string $email, string $mailbox = '', string $subject = '' ): ?array {
-		$email = trim( $email );
-		if ( '' === $email ) {
-			return null;
-		}
-		global $wpdb;
-		$table = self::table_name();
-
-		$clauses = array( 'type = %s', 'to_email = %s' );
-		$params  = array( Send_Event_Types::SENT, $email );
-		if ( '' !== $mailbox ) {
-			$clauses[] = 'mailbox_email = %s';
-			$params[]  = $mailbox;
-		}
-		$where = implode( ' AND ', $clauses );
-
-		// Prefer the row whose subject matches the bounced message, then the
-		// most recent send. The subject ranks results; it never excludes them.
-		if ( '' !== $subject ) {
-			$order    = 'ORDER BY ( subject = %s ) DESC, id DESC';
-			$params[] = substr( $subject, 0, 255 );
-		} else {
-			$order = 'ORDER BY id DESC';
-		}
-
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- $table from $wpdb->prefix; $where/$order are generated clause strings; all values bound via prepare.
-		$row = $wpdb->get_row(
-			$wpdb->prepare(
-				"SELECT * FROM {$table} WHERE {$where} {$order} LIMIT 1",
-				$params
-			),
-			ARRAY_A
-		);
-		// phpcs:enable
-		return is_array( $row ) ? $row : null;
 	}
 
 	/**
@@ -648,13 +525,6 @@ class Log_Store {
 		$sql = $wpdb->prepare( "DELETE FROM {$table} WHERE id IN ($placeholders)", $ids );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- $sql already prepared above.
 		return (int) $wpdb->query( $sql );
-	}
-
-	public function purge_all(): int {
-		global $wpdb;
-		$table = self::table_name();
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table from $wpdb->prefix.
-		return (int) $wpdb->query( "TRUNCATE TABLE {$table}" );
 	}
 
 	/**

@@ -32,7 +32,7 @@ class Admin {
 
 	public function register(): void {
 		// Priorities place the campaigns module's screens (Contacts…
-		// Newsletters, admin_menu 10–15) between Senders and Activity Log.
+		// Newsletters, admin_menu 10–15) between Settings and Activity Log.
 		add_action( 'admin_menu', array( $this, 'add_menu' ), 9 );
 		add_action( 'admin_menu', array( $this, 'add_menu_tail' ), 18 );
 		add_action( 'admin_init', array( $this, 'handle_actions' ) );
@@ -81,7 +81,7 @@ class Admin {
 			'emergeMailAdmin',
 			array(
 				'basename'          => plugin_basename( EMERGE_MAIL_FILE ),
-				'deactivateMessage' => __( "Deactivate Emerge Mail?\n\nwp_mail will revert to WordPress's default delivery. Your connected mailboxes are kept and will be used again if you reactivate the plugin.", 'emerge-mail' ),
+				'deactivateMessage' => __( "Deactivate Emerge Mail?\n\nwp_mail will revert to WordPress's default delivery. Your Emerge connection and settings are kept and will be used again if you reactivate the plugin.", 'emerge-mail' ),
 			)
 		);
 	}
@@ -411,16 +411,6 @@ class Admin {
 	}
 
 	/**
-	 * Handle a "Connect" form submission for any of the API-key providers.
-	 * Pulls the provider id from $_POST, sanitizes each credential field
-	 * according to its shape, then runs the provider's `validate()` against
-	 * the supplied credentials before persisting. A failed validation
-	 * surfaces the provider's own error message inline and leaves the
-	 * connection unsaved — same UX as a rejected OAuth flow.
-	 *
-	 * Always exits via wp_safe_redirect; never returns.
-	 */
-	/**
 	 * Re-validate a connection's stored credentials and, if they check out,
 	 * lift it back to active. Lets an operator clear a sticky "Expired" state
 	 * without re-pasting an unchanged key — handy when the failure was external
@@ -438,7 +428,7 @@ class Admin {
 
 		$provider = (string) ( $connection['provider'] ?? '' );
 		if ( 'oauth' === \Emerge_Mail\Providers\Provider_Factory::auth_type( $provider ) ) {
-			set_transient( 'emerge_mail_admin_error', __( 'Use Reconnect to sign in again for this provider.', 'emerge-mail' ), 30 );
+			set_transient( 'emerge_mail_admin_error', __( 'This mailbox signs in with Gmail or Microsoft, so it can’t be re-checked here. To keep sending from it, connect Emerge and add it as a sender there.', 'emerge-mail' ), 30 );
 			wp_safe_redirect( menu_page_url( self::PAGE_SLUG, false ) );
 			exit;
 		}
@@ -482,7 +472,9 @@ class Admin {
 	 * already shows the same info per row).
 	 */
 	public function failure_notice(): void {
-		if ( ! current_user_can( 'manage_options' ) ) {
+		// Connected to Emerge: mail goes through it, and the settings page
+		// hides the direct connections this would point to.
+		if ( ! current_user_can( 'manage_options' ) || $this->platform->is_linked() ) {
 			return;
 		}
 		// Limit the notice to WordPress's canonical "needs your attention"

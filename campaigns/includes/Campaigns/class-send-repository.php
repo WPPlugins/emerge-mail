@@ -329,27 +329,6 @@ class Send_Repository {
 	}
 
 	/**
-	 * Distinct contact ids that already have a send row in a newsletter series —
-	 * the parent's own send plus every child issue. Used by the recurrence
-	 * sweep's "send unchanged issues to new contacts only" path to exclude
-	 * everyone who has already received an issue of the series.
-	 *
-	 * @return array<int, int>
-	 */
-	public function contact_ids_in_series( int $parent_id ): array {
-		if ( $parent_id <= 0 ) {
-			return array();
-		}
-		global $wpdb;
-		$sends     = self::table();
-		$campaigns = $wpdb->prefix . 'emerge_mail_campaigns';
-		$sql       = "SELECT DISTINCT contact_id FROM {$sends} WHERE campaign_id IN ( SELECT id FROM {$campaigns} WHERE id = %d OR parent_campaign_id = %d )"; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $sends/$campaigns are $wpdb->prefix + literal suffix.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $sql built immediately above with %d placeholders only; $sends/$campaigns are $wpdb->prefix + literal suffix; values bound via prepare.
-		$ids = $wpdb->get_col( $wpdb->prepare( $sql, $parent_id, $parent_id ) );
-		return array_map( 'intval', (array) $ids );
-	}
-
-	/**
 	 * @return array{id: int, contact_id: int, campaign_id: int, token: string}|null
 	 */
 	public function find_by_token( string $token ): ?array {

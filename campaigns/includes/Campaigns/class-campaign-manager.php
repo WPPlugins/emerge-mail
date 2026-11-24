@@ -360,6 +360,16 @@ class Campaign_Manager {
 				continue;
 			}
 
+			// Waiting on Emerge: nothing is pending here, but it hasn't launched
+			// there yet — its batch, or the retry after a temporary error, is
+			// still due. Make sure one is coming rather than finish it as sent.
+			if ( ! $campaign->platform_launched && ( $campaign->has_emerge_audience() || '' !== $campaign->current_platform_id() ) ) {
+				if ( function_exists( 'as_has_scheduled_action' ) && ! as_has_scheduled_action( self::HOOK_SEND_BATCH, array( $campaign->id ), 'emerge-mail' ) ) {
+					$this->queue_batch( $campaign->id );
+				}
+				continue;
+			}
+
 			if ( 0 === $this->sends->in_flight_count( $campaign->id ) ) {
 				$this->finalize( $campaign->id );
 			}

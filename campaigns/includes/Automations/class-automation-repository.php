@@ -214,6 +214,30 @@ class Automation_Repository {
 	}
 
 	/**
+	 * Notes which campaign a recorded run launched, so the campaign can find
+	 * the post that triggered it (post_for_campaign(), for {{post_title}}).
+	 */
+	public function set_run_campaign( int $automation_id, int $post_id, int $campaign_id ): void {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table.
+		$wpdb->update( self::runs_table(), array( 'campaign_id' => $campaign_id ), array( 'automation_id' => $automation_id, 'post_id' => $post_id ) );
+	}
+
+	/**
+	 * The post whose publishing launched this campaign ("new post published"
+	 * automations), or 0 — any other campaign, or one launched before 2.5.0.
+	 */
+	public function post_for_campaign( int $campaign_id ): int {
+		if ( $campaign_id <= 0 ) {
+			return 0;
+		}
+		global $wpdb;
+		$table = self::runs_table();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table is $wpdb->prefix + literal suffix; value bound via prepare.
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT post_id FROM {$table} WHERE campaign_id = %d LIMIT 1", $campaign_id ) );
+	}
+
+	/**
 	 * Bumps `run_count`/`last_triggered_at` without touching the post-keyed
 	 * `automation_runs` idempotency table — used for the manual "Send now"
 	 * action, which has no triggering post and is intentionally repeatable

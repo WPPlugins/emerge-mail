@@ -44,48 +44,6 @@ class Provider_Factory {
 	}
 
 	/**
-	 * The full set of provider IDs the plugin ships. The connect UI and
-	 * the connect-handler permission check both filter this through
-	 * `emerge_mail_available_providers` so site policies can hide
-	 * providers without code changes.
-	 *
-	 * @return array<int, string>
-	 */
-	public static function all_provider_ids(): array {
-		return array( 'gmail', 'microsoft', 'sendgrid', 'mailgun', 'ses', 'brevo', 'smtp' );
-	}
-
-	/**
-	 * Provider IDs the operator is allowed to connect on this site. The
-	 * default is every provider this build supports; sites that want to
-	 * gate (e.g. forbid SMTP for security policy reasons, or hide
-	 * providers their team won't use) can override via the filter.
-	 *
-	 * @return array<int, string>
-	 */
-	public static function available_provider_ids(): array {
-		/**
-		 * Filters the providers offered in the connect UI. Return a
-		 * subset of `all_provider_ids()` to hide options. Removing an
-		 * already-connected provider's id does not delete its existing
-		 * connections — it only prevents adding new ones.
-		 *
-		 * @param array<int, string> $providers Default: every shipped provider id.
-		 */
-		$filtered = apply_filters( 'emerge_mail_available_providers', self::all_provider_ids() );
-		if ( ! is_array( $filtered ) ) {
-			return self::all_provider_ids();
-		}
-		// Constrain to known ids — never allow a filter to inject a
-		// provider the factory can't actually build.
-		return array_values( array_intersect( self::all_provider_ids(), $filtered ) );
-	}
-
-	public static function is_available( string $provider ): bool {
-		return in_array( $provider, self::available_provider_ids(), true );
-	}
-
-	/**
 	 * Human-readable provider name for the connect UI and connections
 	 * table. Stays out of the translation pipeline — these are brand
 	 * names, not site copy.
@@ -130,8 +88,8 @@ class Provider_Factory {
 
 	/**
 	 * Inline SVG logo for the provider — a small abstract mark in the
-	 * provider's primary brand color. Designed for 18×18 rendering next
-	 * to the connect buttons and inside the connections table. Returns
+	 * provider's primary brand color. Designed for 18×18 rendering inside
+	 * the direct-connections table. Returns
 	 * raw markup that callers must run through `wp_kses` with
 	 * `allowed_logo_tags()` before echoing.
 	 */

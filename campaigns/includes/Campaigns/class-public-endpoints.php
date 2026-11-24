@@ -246,7 +246,7 @@ class Public_Endpoints {
 		// view-in-browser version of a recurring email shows "#10" the
 		// same way the recipient's inbox does.
 		$issue_number = $this->campaigns->recurrence_issue_number( $campaign );
-		$context      = $this->merge_tags->context_for_contact( $contact, $token, $issue_number );
+		$context      = array_merge( $this->merge_tags->context_for_contact( $contact, $token, $issue_number ), $this->merge_tags->campaign_post_tags( $campaign->id ) );
 		$rendered     = $this->renderer->render( $template, $context );
 
 		nocache_headers();

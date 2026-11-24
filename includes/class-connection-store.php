@@ -60,71 +60,6 @@ class Connection_Store {
 	}
 
 	/**
-	 * @param array<string, mixed> $oauth Response from OAuth proxy token exchange.
-	 */
-	public function upsert_from_oauth( array $oauth ): array {
-		$connections = $this->all();
-		$id          = wp_generate_uuid4();
-		$index       = null;
-
-		foreach ( $connections as $ix => $conn ) {
-			if (
-				( $conn['provider'] ?? '' ) === ( $oauth['provider'] ?? '' ) &&
-				( $conn['email'] ?? '' ) === ( $oauth['email'] ?? '' )
-			) {
-				$index = $ix;
-				$id    = (string) ( $conn['id'] ?? $id );
-				break;
-			}
-		}
-
-		$existing = null !== $index ? $connections[ $index ] : array();
-
-		// Re-consent doesn't always return a fresh refresh token (Google only
-		// re-issues one with prompt=consent). Keep the stored token when the
-		// exchange omits it, so a reconnect can't strip the connection's ability
-		// to refresh silently later.
-		$refresh_token = (string) ( $oauth['refresh_token'] ?? '' );
-		if ( '' === $refresh_token ) {
-			$refresh_token = (string) ( $existing['refresh_token'] ?? '' );
-		}
-
-		// Merge onto the existing row so user-set fields (From email, label,
-		// enabled, priority) survive a reconnect/refresh — normalize_connection()
-		// would otherwise reset anything not explicitly passed here.
-		$record = $this->normalize_connection(
-			array_merge(
-				$existing,
-				array(
-					'id'              => $id,
-					'provider'        => (string) ( $oauth['provider'] ?? '' ),
-					'email'           => (string) ( $oauth['email'] ?? '' ),
-					'access_token'    => (string) ( $oauth['access_token'] ?? '' ),
-					'refresh_token'   => $refresh_token,
-					'expiry'          => (int) strtotime( (string) ( $oauth['expires_at'] ?? '' ) ),
-					'status'          => 'active',
-					// A successful reconnect clears any prior error/park state.
-					'last_error'      => '',
-					'last_error_at'   => 0,
-					'auth_fail_count' => 0,
-					'priority'        => null !== $index
-						? (int) ( $existing['priority'] ?? 0 )
-						: count( $connections ),
-				)
-			)
-		);
-
-		if ( null !== $index ) {
-			$connections[ $index ] = $record;
-		} else {
-			$connections[] = $record;
-		}
-
-		$this->persist( $connections );
-		return $record;
-	}
-
-	/**
 	 * @param array<string, mixed> $connection
 	 * @param array{access_token?: string, refresh_token?: string, expiry?: int} $tokens
 	 */
@@ -212,42 +147,6 @@ class Connection_Store {
 	}
 
 	/**
-	 * Mark the given connection as primary by giving it priority 0 and
-	 * renumbering the rest as 1, 2, 3... preserving their relative order.
-	 */
-	public function set_primary( string $id ): bool {
-		$connections = $this->all();
-		$found       = false;
-		foreach ( $connections as $conn ) {
-			if ( (string) ( $conn['id'] ?? '' ) === $id ) {
-				$found = true;
-				break;
-			}
-		}
-		if ( ! $found ) {
-			return false;
-		}
-
-		usort(
-			$connections,
-			static fn( $a, $b ) => ( (int) ( $a['priority'] ?? 0 ) ) <=> ( (int) ( $b['priority'] ?? 0 ) )
-		);
-
-		$next = 1;
-		foreach ( $connections as $ix => $conn ) {
-			$connections[ $ix ]['priority'] = (string) ( $conn['id'] ?? '' ) === $id ? 0 : $next++;
-		}
-
-		$this->persist( array_values( $connections ) );
-		return true;
-	}
-
-	public function get_primary(): ?array {
-		$active = $this->list_active();
-		return $active[0] ?? null;
-	}
-
-	/**
 	 * Set the user-controlled `enabled` flag across all connections: those whose
 	 * id is in $enabled_ids are enabled, the rest disabled. A disabled connection
 	 * is kept and still shown, but excluded from all sending (failover and
@@ -277,32 +176,6 @@ class Connection_Store {
 	}
 
 	/**
-	 * @param array<int, string> $exclude_ids
-	 */
-	public function get_random( array $exclude_ids = array() ): ?array {
-		$active = $this->filter_active( $exclude_ids );
-		if ( empty( $active ) ) {
-			return null;
-		}
-		return $active[ array_rand( $active ) ];
-	}
-
-	/**
-	 * @param array<int, string> $exclude_ids
-	 */
-	public function get_lru( array $exclude_ids = array() ): ?array {
-		$active = $this->filter_active( $exclude_ids );
-		if ( empty( $active ) ) {
-			return null;
-		}
-		usort(
-			$active,
-			static fn( $a, $b ) => ( (int) ( $a['last_used_at'] ?? 0 ) ) <=> ( (int) ( $b['last_used_at'] ?? 0 ) )
-		);
-		return $active[0];
-	}
-
-	/**
 	 * Returns the next active connection in round-robin order, advancing the
 	 * cursor past it. Excluded IDs are skipped without losing the cursor's
 	 * place in the cycle.
@@ -329,24 +202,6 @@ class Connection_Store {
 		}
 
 		return null;
-	}
-
-	/**
-	 * @param array<int, string> $exclude_ids
-	 * @return array<int, array<string, mixed>>
-	 */
-	private function filter_active( array $exclude_ids ): array {
-		$active = $this->list_active();
-		if ( empty( $exclude_ids ) ) {
-			return $active;
-		}
-		$exclude = array_flip( $exclude_ids );
-		return array_values(
-			array_filter(
-				$active,
-				static fn( $c ) => ! isset( $exclude[ (string) ( $c['id'] ?? '' ) ] )
-			)
-		);
 	}
 
 	/**
@@ -436,102 +291,6 @@ class Connection_Store {
 					static fn( $c ) => (string) ( $c['id'] ?? '' ) !== $id
 				)
 			)
-		);
-	}
-
-	/**
-	 * Insert a connection backed by API-key (or SMTP) credentials rather than
-	 * OAuth. The `credentials` array carries the provider-specific bundle
-	 * (e.g. `api_key` for SendGrid/Brevo; `api_key + domain + region` for
-	 * Mailgun; `access_key_id + secret_access_key + region` for SES;
-	 * `host + port + encryption + username + password` for SMTP). It's
-	 * stored alongside the connection row in the same encrypted blob —
-	 * so existing crypto coverage extends to API keys without any new
-	 * storage surface.
-	 *
-	 * `email` is the From address users want surfaced in the table and
-	 * used as the default mailbox; for SMTP that often equals the SMTP
-	 * username, for the API providers it's whatever verified sender the
-	 * user wants associated with this connection.
-	 *
-	 * @param array<string, mixed> $row Provider, email, and credentials.
-	 *                                  Optional: id (defaults to new UUID),
-	 *                                  priority (appended to end if absent).
-	 */
-	public function upsert_api_key_connection( array $row ): array {
-		$connections = $this->all();
-		$id          = (string) ( $row['id'] ?? '' );
-		$index       = null;
-
-		if ( '' !== $id ) {
-			foreach ( $connections as $ix => $conn ) {
-				if ( (string) ( $conn['id'] ?? '' ) === $id ) {
-					$index = $ix;
-					break;
-				}
-			}
-		}
-
-		$record = $this->normalize_connection(
-			array(
-				'id'          => '' !== $id ? $id : wp_generate_uuid4(),
-				'provider'    => (string) ( $row['provider'] ?? '' ),
-				'email'       => (string) ( $row['email'] ?? '' ),
-				'credentials' => is_array( $row['credentials'] ?? null ) ? $row['credentials'] : array(),
-				'status'      => 'active',
-				'priority'    => null !== $index
-					? (int) ( $connections[ $index ]['priority'] ?? 0 )
-					: count( $connections ),
-				'from_email'  => sanitize_email( (string) ( $row['from_email'] ?? '' ) ),
-				'label'       => (string) ( $row['label'] ?? '' ),
-			)
-		);
-
-		if ( null !== $index ) {
-			$connections[ $index ] = $record;
-		} else {
-			$connections[] = $record;
-		}
-
-		$this->persist( $connections );
-		return $record;
-	}
-
-	/**
-	 * @param array<string, mixed> $row
-	 * @return array<string, mixed>
-	 */
-	private function normalize_connection( array $row ): array {
-		return array(
-			'id'            => (string) ( $row['id'] ?? wp_generate_uuid4() ),
-			'provider'      => (string) ( $row['provider'] ?? '' ),
-			'email'         => (string) ( $row['email'] ?? '' ),
-			'access_token'  => (string) ( $row['access_token'] ?? '' ),
-			'refresh_token' => (string) ( $row['refresh_token'] ?? '' ),
-			'expiry'        => (int) ( $row['expiry'] ?? 0 ),
-			'status'        => (string) ( $row['status'] ?? 'active' ),
-			// User-controlled inclusion in sending. Defaults to enabled so newly
-			// connected mailboxes participate immediately.
-			'enabled'       => array_key_exists( 'enabled', $row ) ? (bool) $row['enabled'] : true,
-			'priority'      => (int) ( $row['priority'] ?? 0 ),
-			'last_used_at'  => (int) ( $row['last_used_at'] ?? 0 ),
-			'last_error'    => (string) ( $row['last_error'] ?? '' ),
-			'last_error_at' => (int) ( $row['last_error_at'] ?? 0 ),
-			// Consecutive auth-style failures (401/403) since the last success.
-			// Lets the orchestrator ride out transient provider auth blips via
-			// cooldown and only park a connection as `expired` once the failures
-			// persist. Reset on any successful send.
-			'auth_fail_count' => (int) ( $row['auth_fail_count'] ?? 0 ),
-			'from_email'    => sanitize_email( (string) ( $row['from_email'] ?? '' ) ),
-			// Optional operator-supplied nickname — disambiguates rows
-			// when the site has multiple connections of the same provider
-			// (e.g. two SendGrid accounts: "Marketing" vs "Transactional").
-			// Falls back to email for display when blank.
-			'label'         => sanitize_text_field( (string) ( $row['label'] ?? '' ) ),
-			// API-key / SMTP credential bundle. Empty for OAuth connections
-			// (which use access_token / refresh_token / expiry instead).
-			// Lives inside the same encrypted blob as the rest of the row.
-			'credentials'   => is_array( $row['credentials'] ?? null ) ? $row['credentials'] : array(),
 		);
 	}
 

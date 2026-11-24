@@ -34,7 +34,4 @@ final class Template {
 		);
 	}
 
-	public function is_published(): bool {
-		return 'publish' === $this->status;
-	}
 }

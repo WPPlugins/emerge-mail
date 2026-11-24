@@ -195,13 +195,7 @@ class Campaign_Edit_Screen {
 
 		$rendered = $this->renderer->render( $template, $context );
 
-		$headers = array( 'Content-Type: text/html; charset=UTF-8' );
-		if ( '' !== $campaign->from_email ) {
-			$from = '' !== $campaign->from_name
-				? sprintf( '%s <%s>', $campaign->from_name, $campaign->from_email )
-				: $campaign->from_email;
-			$headers[] = 'From: ' . $from;
-		}
+		$headers = Admin_Menu::test_send_headers( $campaign->from_name, $campaign->from_email );
 
 		$ok = wp_mail(
 			$recipient,
@@ -359,7 +353,7 @@ class Campaign_Edit_Screen {
 
 		if ( 'send_now' === $send_action && $campaign ) {
 			$this->manager->schedule( $campaign, null );
-			$this->success( __( 'Campaign started — sending in batches.', 'emerge-mail' ) );
+			$this->success( __( 'Campaign started — it’s on its way to Emerge to send.', 'emerge-mail' ) );
 		} elseif ( 'schedule' === $send_action && $campaign && $normalized_schedule ) {
 			$this->manager->schedule( $campaign, $normalized_schedule );
 			$this->success( __( 'Campaign scheduled.', 'emerge-mail' ) );
@@ -789,7 +783,7 @@ class Campaign_Edit_Screen {
 					</button>
 				</p>
 			<?php else : ?>
-				<p class="description"><?php esc_html_e( 'This campaign has already started — fields are locked. Use the actions on the campaigns list to pause, resume, or cancel.', 'emerge-mail' ); ?></p>
+				<p class="description"><?php esc_html_e( 'This campaign has already started — fields are locked. Pause or resume it from the status above; cancel it from the campaigns list.', 'emerge-mail' ); ?></p>
 			<?php endif; ?>
 		</form>
 

@@ -18,17 +18,10 @@
 
 /* Emerge account card (admin/views/emerge-card.php). */
 .emerge-card { background: #fff; border: 1px solid #c3c4c7; border-left: 4px solid #2271b1; border-radius: 4px; padding: 4px 20px 8px; margin: 16px 0 24px; max-width: 900px; }
-.emerge-card.is-connected { border-left-color: #00a32a; }
 .emerge-card h2 { display: flex; align-items: center; gap: 8px; margin: 16px 0 8px; }
 .emerge-card .notice.inline { margin: 12px 0; }
 .emerge-pill { font-size: 11px; font-weight: 600; line-height: 1; padding: 4px 8px; border-radius: 999px; background: #edfaef; color: #00691e; }
 .emerge-card-perks { list-style: disc; margin: 8px 0 12px 20px; }
 .emerge-card-perks li { margin: 2px 0; }
-.emerge-card-stats { display: flex; flex-wrap: wrap; gap: 12px 40px; margin: 16px 0; }
-.emerge-card-stats dt { color: #646970; font-size: 12px; }
-.emerge-card-stats dd { margin: 2px 0 0; font-size: 16px; font-weight: 600; }
-.emerge-card-stats dd span { color: #646970; font-weight: 400; font-size: 13px; }
-.emerge-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.emerge-card-link { margin-left: 8px; }
 .emerge-card-danger { color: #b32d2e; }
 .emerge-card p .description { margin-left: 8px; }

@@ -18,11 +18,14 @@ final class Deactivator {
 			'emerge_mail_campaigns_start_campaign',
 			'emerge_mail_campaigns_promote_scheduled',
 			'emerge_mail_campaigns_recurrence_sweep',
+			'emerge_mail_campaigns_recovery_sweep',
 		);
 		foreach ( $hooks as $hook ) {
 			wp_clear_scheduled_hook( $hook );
 			if ( function_exists( 'as_unschedule_all_actions' ) ) {
-				as_unschedule_all_actions( $hook, array(), 'emerge-mail' );
+				// By hook alone: with a group, only actions without args are
+				// matched, and send_batch / start_campaign carry a campaign id.
+				as_unschedule_all_actions( $hook );
 			}
 		}
 	}

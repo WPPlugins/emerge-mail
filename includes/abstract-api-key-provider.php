@@ -38,7 +38,7 @@ abstract class Abstract_Api_Key_Provider implements Mail_Provider_Interface {
 		// retry-after-refresh path cleanly for this connection type.
 		return new \WP_Error(
 			'emerge_no_refresh',
-			__( 'API-key connections cannot be refreshed automatically. Reconnect with a new key.', 'emerge-mail' )
+			__( 'API-key connections can’t be refreshed automatically. Connect Emerge and add this sender there to keep sending from it.', 'emerge-mail' )
 		);
 	}
 

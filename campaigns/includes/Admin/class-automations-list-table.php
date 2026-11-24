@@ -114,6 +114,11 @@ class Automations_List_Table extends \WP_List_Table {
 			case 'status':
 				return $item->is_active() ? esc_html__( 'Active', 'emerge-mail' ) : esc_html__( 'Paused', 'emerge-mail' );
 			case 'last_run':
+				// Signups enroll in the Emerge automation one by one — not
+				// counted as runs here (its own stats are on its edit screen).
+				if ( Automation::TRIGGER_NEW_USER === $item->trigger_type ) {
+					return '—';
+				}
 				return $item->last_triggered_at
 					/* translators: 1: last-run timestamp, 2: total run count. */
 					? esc_html( sprintf( __( '%1$s (%2$d total)', 'emerge-mail' ), $item->last_triggered_at, $item->run_count ) )

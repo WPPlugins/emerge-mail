@@ -53,14 +53,6 @@ final class Emerge_Automations {
 		return $platform && $platform->is_linked() ? $platform : null;
 	}
 
-	/** Merge tags are case-insensitive here; Emerge's lookup isn't. */
-	private static function normalize_tags( string $text ): string {
-		return (string) preg_replace_callback(
-			'/\{\{\s*([a-z0-9_]+)\s*\}\}/i',
-			static fn( array $m ): string => '{{' . strtolower( $m[1] ) . '}}',
-			$text
-		);
-	}
 
 	/**
 	 * Creates or updates the automation's Emerge counterpart; returns its id.
@@ -94,8 +86,8 @@ final class Emerge_Automations {
 			// separator after it) rather than send a link that goes nowhere.
 			$rendered['html'] = (string) preg_replace( '/<a\b[^>]*\bhref=""[^>]*>[^<]*<\/a>\s*(?:&nbsp;|\x{00A0})*·(?:&nbsp;|\x{00A0})*\s*/u', '', $rendered['html'] );
 			$payload += array(
-				'subject'  => self::normalize_tags( $rendered['subject'] ),
-				'html'     => self::normalize_tags( $rendered['html'] ),
+				'subject'  => Merge_Tags::normalize_tags( $rendered['subject'] ),
+				'html'     => Merge_Tags::normalize_tags( $rendered['html'] ),
 				'fromName' => '' !== $automation->from_name ? $automation->from_name : wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ),
 				'replyTo'  => '' !== $automation->from_email ? $automation->from_email : (string) get_option( 'admin_email' ),
 			);

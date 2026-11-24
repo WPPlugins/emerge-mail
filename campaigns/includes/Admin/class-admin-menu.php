@@ -16,6 +16,24 @@ defined( 'ABSPATH' ) || exit;
  */
 class Admin_Menu {
 
+	/**
+	 * Headers for a campaign or automation test send. It goes out like the
+	 * real email: from the sender's address with this name, replies to the
+	 * campaign's own address (the "Reply-to email" field) when set.
+	 *
+	 * @return array<int, string>
+	 */
+	public static function test_send_headers( string $from_name, string $reply_to ): array {
+		$headers   = array( 'Content-Type: text/html; charset=UTF-8' );
+		$name      = '' !== $from_name ? $from_name : wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES );
+		$headers[] = sprintf( 'From: %s <%s>', $name, (string) get_option( 'admin_email' ) );
+		if ( '' !== $reply_to && is_email( $reply_to ) ) {
+			$headers[] = 'Reply-To: ' . $reply_to;
+		}
+		return $headers;
+	}
+
+
 	public const PAGE_CONTACTS      = 'emerge-campaigns';
 	public const PAGE_CONTACT_EDIT  = 'emerge-campaigns-contact';
 	public const PAGE_AUTOMATIONS      = 'emerge-campaigns-automations';

@@ -50,7 +50,7 @@ $list_table->prepare_items();
 		</p>
 	<?php else : ?>
 		<p class="description">
-			<?php esc_html_e( 'Mail sent through your connections, suppressed notifications, provider send errors, and recipient bounces. Entries are pruned daily after 30 days; hard bounces and complaints are kept for a year.', 'emerge-mail' ); ?>
+			<?php esc_html_e( 'Mail sent from this site, suppressed notifications, send errors, and recipient bounces. Entries are pruned daily after 30 days; hard bounces and complaints are kept for a year.', 'emerge-mail' ); ?>
 		</p>
 	<?php endif; ?>
 

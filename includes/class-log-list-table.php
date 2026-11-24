@@ -54,25 +54,34 @@ class Log_List_Table extends \WP_List_Table {
 		);
 	}
 
+	/** @return array<string, string> severity => translated label */
+	private static function severity_labels(): array {
+		return array(
+			Log_Store::SEVERITY_INFO    => __( 'Info', 'emerge-mail' ),
+			Log_Store::SEVERITY_WARNING => __( 'Warning', 'emerge-mail' ),
+			Log_Store::SEVERITY_ERROR   => __( 'Error', 'emerge-mail' ),
+		);
+	}
+
 	public function prepare_items(): void {
 		$per_page = 20;
 		$page     = max( 1, (int) $this->get_pagenum() );
 
 		$this->type_filter = isset( $_REQUEST['type'] ) // phpcs:ignore WordPress.Security.NonceVerification
-			? sanitize_text_field( wp_unslash( (string) $_REQUEST['type'] ) ) // phpcs:ignore WordPress.Security.NonceVerification
+			? sanitize_text_field( wp_unslash( is_string( $_REQUEST['type'] ) ? $_REQUEST['type'] : '' ) ) // phpcs:ignore WordPress.Security.NonceVerification
 			: '';
 		$this->severity_filter = isset( $_REQUEST['severity'] ) // phpcs:ignore WordPress.Security.NonceVerification
-			? sanitize_key( wp_unslash( (string) $_REQUEST['severity'] ) ) // phpcs:ignore WordPress.Security.NonceVerification
+			? sanitize_key( wp_unslash( is_string( $_REQUEST['severity'] ) ? $_REQUEST['severity'] : '' ) ) // phpcs:ignore WordPress.Security.NonceVerification
 			: '';
 		$this->provider_filter = isset( $_REQUEST['provider'] ) // phpcs:ignore WordPress.Security.NonceVerification
-			? sanitize_key( wp_unslash( (string) $_REQUEST['provider'] ) ) // phpcs:ignore WordPress.Security.NonceVerification
+			? sanitize_key( wp_unslash( is_string( $_REQUEST['provider'] ) ? $_REQUEST['provider'] : '' ) ) // phpcs:ignore WordPress.Security.NonceVerification
 			: '';
 		$this->search = isset( $_REQUEST['s'] ) // phpcs:ignore WordPress.Security.NonceVerification
-			? sanitize_text_field( wp_unslash( (string) $_REQUEST['s'] ) ) // phpcs:ignore WordPress.Security.NonceVerification
+			? sanitize_text_field( wp_unslash( is_string( $_REQUEST['s'] ) ? $_REQUEST['s'] : '' ) ) // phpcs:ignore WordPress.Security.NonceVerification
 			: '';
 
-		$orderby = isset( $_REQUEST['orderby'] ) ? sanitize_key( wp_unslash( (string) $_REQUEST['orderby'] ) ) : 'created_at'; // phpcs:ignore WordPress.Security.NonceVerification
-		$order   = isset( $_REQUEST['order'] ) ? sanitize_key( wp_unslash( (string) $_REQUEST['order'] ) ) : 'desc'; // phpcs:ignore WordPress.Security.NonceVerification
+		$orderby = isset( $_REQUEST['orderby'] ) ? sanitize_key( wp_unslash( is_string( $_REQUEST['orderby'] ) ? $_REQUEST['orderby'] : '' ) ) : 'created_at'; // phpcs:ignore WordPress.Security.NonceVerification
+		$order   = isset( $_REQUEST['order'] ) ? sanitize_key( wp_unslash( is_string( $_REQUEST['order'] ) ? $_REQUEST['order'] : '' ) ) : 'desc'; // phpcs:ignore WordPress.Security.NonceVerification
 
 		$args = array(
 			'per_page' => $per_page,
@@ -158,13 +167,9 @@ class Log_List_Table extends \WP_List_Table {
 			Log_Store::SEVERITY_WARNING => '#996800',
 			Log_Store::SEVERITY_ERROR   => '#d63638',
 		);
-		$labels = array(
-			Log_Store::SEVERITY_INFO    => __( 'Info', 'emerge-mail' ),
-			Log_Store::SEVERITY_WARNING => __( 'Warning', 'emerge-mail' ),
-			Log_Store::SEVERITY_ERROR   => __( 'Error', 'emerge-mail' ),
-		);
-		$color = $colors[ $sev ] ?? '#646970';
-		$label = $labels[ $sev ] ?? ucfirst( $sev );
+		$labels = self::severity_labels();
+		$color  = $colors[ $sev ] ?? '#646970';
+		$label  = $labels[ $sev ] ?? ucfirst( $sev );
 		return sprintf(
 			'<span style="color:%s;font-weight:500;">%s</span>',
 			esc_attr( $color ),
@@ -275,9 +280,9 @@ class Log_List_Table extends \WP_List_Table {
 			</label>
 			<select name="severity" id="emerge-log-severity-filter">
 				<option value=""><?php esc_html_e( 'All severities', 'emerge-mail' ); ?></option>
-				<?php foreach ( array( Log_Store::SEVERITY_INFO, Log_Store::SEVERITY_WARNING, Log_Store::SEVERITY_ERROR ) as $sev ) : ?>
+				<?php foreach ( self::severity_labels() as $sev => $sev_label ) : ?>
 					<option value="<?php echo esc_attr( $sev ); ?>" <?php selected( $this->severity_filter, $sev ); ?>>
-						<?php echo esc_html( ucfirst( $sev ) ); ?>
+						<?php echo esc_html( $sev_label ); ?>
 					</option>
 				<?php endforeach; ?>
 			</select>

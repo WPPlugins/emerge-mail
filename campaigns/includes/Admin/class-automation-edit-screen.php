@@ -215,13 +215,14 @@ class Automation_Edit_Screen {
 
 		$context          = $this->merge_tags->context_for_test_send();
 		$context['email'] = $recipient;
+		// Only a new post's emails have a post title.
+		if ( Automation::TRIGGER_NEW_POST !== $automation->trigger_type ) {
+			$context['post_title'] = '';
+		}
 
 		$rendered = $this->renderer->render( $template, $context );
 
-		$headers   = array( 'Content-Type: text/html; charset=UTF-8' );
-		$from_name  = '' !== $automation->from_name ? $automation->from_name : get_bloginfo( 'name' );
-		$from_email = '' !== $automation->from_email ? $automation->from_email : (string) get_option( 'admin_email' );
-		$headers[]  = 'From: ' . sprintf( '%s <%s>', $from_name, $from_email );
+		$headers = Admin_Menu::test_send_headers( $automation->from_name, $automation->from_email );
 
 		$ok = wp_mail(
 			$recipient,
@@ -376,6 +377,12 @@ class Automation_Edit_Screen {
 								esc_html__( 'Manage templates', 'emerge-mail' )
 							);
 							?>
+							<p class="description emerge-automation-pane" data-pane="<?php echo esc_attr( Automation::TRIGGER_NEW_POST ); ?>" <?php echo Automation::TRIGGER_NEW_POST === $current_trigger ? '' : 'hidden'; ?>>
+								<?php
+								/* translators: %s: the {{post_title}} merge tag */
+								printf( esc_html__( 'Use %s in the template’s subject or content for the new post’s title.', 'emerge-mail' ), '<code>{{post_title}}</code>' );
+								?>
+							</p>
 						</td>
 					</tr>
 					<tr class="emerge-automation-pane" data-pane="<?php echo esc_attr( Automation::TRIGGER_NEW_POST ); ?>" <?php echo Automation::TRIGGER_NEW_POST === $current_trigger ? '' : 'hidden'; ?>>
@@ -400,12 +407,12 @@ class Automation_Edit_Screen {
 						</td>
 					</tr>
 					<tr>
-						<th scope="row"><label for="from_email"><?php esc_html_e( 'From email (optional)', 'emerge-mail' ); ?></label></th>
+						<th scope="row"><label for="from_email"><?php esc_html_e( 'Reply-to email (optional)', 'emerge-mail' ); ?></label></th>
 						<td>
 							<input type="email" id="from_email" name="from_email" class="regular-text"
 								value="<?php echo esc_attr( $automation->from_email ?? '' ); ?>"
 								placeholder="<?php echo esc_attr( (string) get_option( 'admin_email' ) ); ?>" />
-							<p class="description"><?php esc_html_e( 'Must be an address your site is allowed to send as — i.e. supported by your WordPress mail provider (your SMTP/mailer plugin or host). An unverified address may be rewritten or rejected by the provider.', 'emerge-mail' ); ?></p>
+							<p class="description"><?php esc_html_e( 'Automation emails go out from your Emerge sender’s address. Replies go to this address instead, when it’s set.', 'emerge-mail' ); ?></p>
 						</td>
 					</tr>
 				</tbody>
@@ -454,7 +461,7 @@ class Automation_Edit_Screen {
 				</span>
 			</p>
 			<p class="description emerge-automation-pane" data-pane="<?php echo esc_attr( Automation::TRIGGER_NEW_POST ); ?>" <?php echo Automation::TRIGGER_NEW_POST === $current_trigger ? '' : 'hidden'; ?>>
-				<?php esc_html_e( '"Send now" saves your changes, then immediately starts a one-off campaign using this automation\'s template and audience — no matching post required.', 'emerge-mail' ); ?>
+				<?php esc_html_e( '"Send now" saves your changes, then immediately starts a one-off campaign using this automation\'s template and audience — no matching post required, so {{post_title}} is left empty.', 'emerge-mail' ); ?>
 			</p>
 			<input type="hidden" name="emerge_campaigns_save_automation" value="1" />
 		</form>

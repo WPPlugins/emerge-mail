@@ -4,7 +4,7 @@ Tags: smtp, newsletter, email-marketing, gmail, transactional-email
 Requires at least: 5.9
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 2.4.0
+Stable tag: 2.5.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -115,6 +115,23 @@ If a mailbox is connected directly on your site rather than through Emerge, emai
 
 == Changelog ==
 
+= 2.5.0 =
+* New: a {{post_title}} merge tag for templates — the title of the new post, in emails sent by a "New post published" automation. It's empty in any other email, and test sends show "Example post title". The automation screen now mentions it.
+* Fixed: a campaign sent to an Emerge segment could be marked Sent before Emerge had sent it, when its hand-off was waiting on a retry. It now stays Sending until Emerge takes it.
+* Fixed: a campaign whose template was deleted now ends as Failed instead of Sent.
+* Fixed: a source segment you deleted in Emerge (like "Jetpack contact form submissions" or an integration's own) no longer comes back. A contact's source is now added as a segment only the first time the contact goes to Emerge, not every time it changes on the site.
+* Fixed: syncing contacts (for example from WooCommerce orders without a name) no longer blanks names already saved, and contacts that haven't changed aren't sent to Emerge again every day.
+* Fixed: bulk actions on the Contacts screen (before connecting Emerge) no longer stop at "The link you followed has expired".
+* Fixed: automation emails used the site title with HTML entities (like "&amp;") as the sender name.
+* Fixed: test sends of campaigns and automations now use the Reply-to email as the reply address, as real sends do, instead of as the From address. The automation screen's "From email" is now labelled "Reply-to email", like the campaign screen's.
+* Fixed: attachments passed to wp_mail() as a string with one path per line (as WordPress takes them) are attached.
+* Fixed: wp_mail_failed now fires for every failed send.
+* Fixed: deactivating the plugin now also cancels queued campaign batches and the recovery check.
+* Changed: the Campaigns list shows scheduled and finished times in your site's date format and timezone.
+* Changed: the Dashboard no longer warns about direct connections once Emerge is connected, and messages that pointed to a Reconnect button that no longer exists now say what to do instead.
+* Changed: "Last run" on the Automations list shows "—" for "New user registered" automations, whose signups are counted in Emerge.
+* Changed: removed code left over from features that moved to Emerge (the local segment editor, the old connect screens and usage reports).
+
 = 2.4.0 =
 * Changed: a direct Gmail or Microsoft connection made before 2.0 can no longer be reconnected on the site once its sign-in expires — connect Emerge and add the mailbox as a sender there. Connections that still work keep sending for now; they stop in a later update.
 * Changed: the Settings screen no longer prepares Gmail and Microsoft sign-in links on every visit.
@@ -150,8 +167,5 @@ If a mailbox is connected directly on your site rather than through Emerge, emai
 
 == Upgrade Notice ==
 
-= 2.4.0 =
-Direct Gmail and Microsoft connections made before 2.0 can no longer be reconnected on the site: add those mailboxes as senders in Emerge.
-
-= 2.3.0 =
-Settings is now the main screen, with your Emerge account and sender settings on it and one Save button. Senders are managed in Emerge.
+= 2.5.0 =
+Adds a {{post_title}} merge tag for "New post published" automation emails, and fixes campaigns to Emerge segments that could be marked Sent too early.

@@ -48,6 +48,11 @@ foreach (
 
 delete_transient( 'emerge_mail_bulk_state' );
 delete_transient( 'emerge_mail_platform_account' );
+delete_transient( 'emerge_mail_platform_segments' );
+delete_transient( 'emerge_mail_admin_success' );
+delete_transient( 'emerge_mail_admin_error' );
+// The "Connect Emerge" nudge's per-user dismissal (Admin::NUDGE_DISMISSED_META).
+delete_metadata( 'user', 0, 'emerge_mail_connect_nudge_dismissed', '', true );
 
 // Recurring jobs: current `emerge_mail_` hook names, the bare `emerge_` names
 // they replaced in 1.5.0, and the 1.1.0-era prune hook.
@@ -89,6 +94,7 @@ $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LI
 foreach ( array( 'emerge_mail_campaigns_sync_contacts', 'emerge_mail_campaigns_send_batch', 'emerge_mail_campaigns_start_campaign', 'emerge_mail_campaigns_promote_scheduled', 'emerge_mail_campaigns_recurrence_sweep', 'emerge_mail_campaigns_recovery_sweep' ) as $emerge_hook ) {
 	wp_clear_scheduled_hook( $emerge_hook );
 	if ( function_exists( 'as_unschedule_all_actions' ) ) {
-		as_unschedule_all_actions( $emerge_hook, array(), 'emerge-mail' );
+		// By hook alone, so actions carrying a campaign id go too.
+		as_unschedule_all_actions( $emerge_hook );
 	}
 }

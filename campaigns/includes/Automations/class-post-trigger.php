@@ -203,6 +203,6 @@ final class Post_Trigger {
 	}
 
 	private function launch( Automation $automation, WP_Post $post ): void {
-		$this->launcher->launch( $automation, $post->post_title );
+		$this->launcher->launch( $automation, $post->post_title, $post->ID );
 	}
 }

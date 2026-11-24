@@ -32,8 +32,7 @@ foreach ( $connections as $emerge_conn ) {
 }
 
 // Action icons (Send / Trash / Reconnect) used on each connection row.
-// Provider logos live in Provider_Factory::logo_svg() so they're shared
-// between the connect buttons and the direct-connections table.
+// Provider logos come from Provider_Factory::logo_svg().
 $emerge_send_icon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
 	. '<line x1="22" y1="2" x2="11" y2="13"/>'
 	. '<polygon points="22 2 15 22 11 13 2 9 22 2"/>'
@@ -196,7 +195,7 @@ $emerge_senders_url = is_array( $platform_account ) ? (string) ( ( (array) ( $pl
 								} elseif ( 'expired' === $emerge_eff ) {
 									printf(
 										'<span style="color:#b32d2e;font-weight:600;" title="%s">%s</span>',
-										esc_attr__( 'Token refresh failed. Reconnect to put this mailbox back in the failover pool.', 'emerge-mail' ),
+										esc_attr__( 'This connection stopped working. Connect Emerge and add the mailbox as a sender there to keep sending from it.', 'emerge-mail' ),
 										esc_html__( 'Expired', 'emerge-mail' )
 									);
 								} else {
@@ -511,7 +510,7 @@ $emerge_senders_url = is_array( $platform_account ) ? (string) ( ( (array) ( $pl
 				echo wp_kses(
 					sprintf(
 						/* translators: %s: link to the Activity Log page, text "Activity Log". */
-						__( 'Bounces and spam complaints your email connections report are recorded in the %s.', 'emerge-mail' ),
+						__( 'Addresses that reject mail when it’s sent are recorded in the %s. Connect Emerge to also catch bounces and spam complaints that arrive later.', 'emerge-mail' ),
 						$emerge_log_link
 					),
 					$emerge_link_kses

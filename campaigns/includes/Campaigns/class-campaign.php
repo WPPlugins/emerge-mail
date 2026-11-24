@@ -194,15 +194,6 @@ final class Campaign {
 	}
 
 	/**
-	 * UI type bucket for this campaign — Campaign::TYPE_NEWSLETTER or
-	 * TYPE_BROADCAST. (Child issues report as TYPE_NEWSLETTER's parent context
-	 * via their parent; callers that hold a child should resolve the parent.)
-	 */
-	public function ui_type(): string {
-		return $this->is_newsletter() ? self::TYPE_NEWSLETTER : self::TYPE_BROADCAST;
-	}
-
-	/**
 	 * Whether the recurrence config (frequency + day) is editable post-send.
 	 * True for any parent campaign not in a terminal-bad state. Lets users
 	 * tune cadence, switch send day, or stop/restart the series cleanly

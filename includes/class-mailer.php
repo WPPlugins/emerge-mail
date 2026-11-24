@@ -153,6 +153,7 @@ class Mailer {
 			 *                                       orchestrator.
 			 */
 			do_action( 'emerge_mail_pre_wp_mail_failure', $atts, $type, $is_bounce, $result );
+			do_action( 'wp_mail_failed', $result ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core's own hook, fired as wp_mail() fires it.
 
 			return false;
 		}

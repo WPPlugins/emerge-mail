@@ -18,6 +18,8 @@ defined( 'ABSPATH' ) || exit;
  *   first_name, last_name, display_name, email
  *   site_name, site_url
  *   unsubscribe_url, view_in_browser_url, current_year
+ *   post_title — the post that triggered a "new post published"
+ *     automation's campaign; empty in every other email
  *
  * `unsubscribe_url` and `view_in_browser_url` resolve to placeholders in
  * v1 (Area 2). Real per-recipient URLs arrive in Area 3 once campaign
@@ -47,6 +49,19 @@ class Merge_Tags {
 					? (string) $context[ $key ]
 					: $m[0];
 			},
+			$text
+		);
+	}
+
+	/**
+	 * Lowercases every tag left in already-rendered text — campaign merge
+	 * tags are case-insensitive, Emerge's lookup of the ones left for it to
+	 * fill isn't.
+	 */
+	public static function normalize_tags( string $text ): string {
+		return (string) preg_replace_callback(
+			self::TAG_PATTERN,
+			static fn( array $m ): string => '{{' . strtolower( $m[1] ) . '}}',
 			$text
 		);
 	}
@@ -152,6 +167,22 @@ class Merge_Tags {
 	}
 
 	/**
+	 * Tags from the campaign's triggering post — {{post_title}} — to merge
+	 * over any context above. Empty for a campaign no post launched, so the
+	 * tag keeps base_context()'s empty value.
+	 *
+	 * @return array<string, string>
+	 */
+	public function campaign_post_tags( int $campaign_id ): array {
+		$post_id = ( new \Emerge\Campaigns\Automations\Automation_Repository() )->post_for_campaign( $campaign_id );
+		$post    = $post_id > 0 ? get_post( $post_id ) : null;
+		if ( ! $post instanceof \WP_Post ) {
+			return array();
+		}
+		return array( 'post_title' => wp_specialchars_decode( $post->post_title, ENT_QUOTES ) );
+	}
+
+	/**
 	 * Build a merge-tag context for the test-send button on the template
 	 * edit screen. Uses placeholder values so editors can see what merged
 	 * output looks like without a real recipient.
@@ -173,6 +204,8 @@ class Merge_Tags {
 		// {{issue_number}}, triggering one spurious child send per recurring
 		// campaign on the next sweep after deploy.
 		$context['issue_number'] = '1';
+		// Same caution as issue_number: a fixed literal.
+		$context['post_title'] = __( 'Example post title', 'emerge-mail' );
 
 		/** This filter is documented in context_for_contact(). */
 		return (array) apply_filters( 'emerge_campaigns_merge_tags', $context, null );
@@ -188,6 +221,10 @@ class Merge_Tags {
 			'site_name'           => wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ),
 			'site_url'            => home_url( '/' ),
 			'current_year'        => (string) gmdate( 'Y' ),
+			// Filled by campaign_post_tags() for a "new post published"
+			// automation's campaign; empty (not left as {{post_title}}) in
+			// any other email.
+			'post_title'          => '',
 			// Used only when there is no per-send token (test sends,
 			// previews). Live sends overwrite these in context_for_contact.
 			'unsubscribe_url'     => home_url( '/?emerge_unsubscribe=preview' ),
@@ -214,6 +251,7 @@ class Merge_Tags {
 			'unsubscribe_url'     => __( 'Unsubscribe link (per-send in campaigns)', 'emerge-mail' ),
 			'view_in_browser_url' => __( 'View-in-browser link (per-send in campaigns)', 'emerge-mail' ),
 			'issue_number'        => __( 'Issue number within a recurring series (empty for one-offs)', 'emerge-mail' ),
+			'post_title'          => __( 'Title of the new post, in "New post published" automations (empty otherwise)', 'emerge-mail' ),
 		);
 
 		/**
