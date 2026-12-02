@@ -45,6 +45,15 @@ class Settings_Screen {
 				'available'        => true,
 				'unavailable_note' => '',
 			),
+			Contact::SOURCE_COMMENT_CONTENT   => array(
+				'label'            => __( 'Comment & WooCommerce reviewer content', 'emerge-mail' ),
+				'description'      => __( 'Email addresses written inside the text of approved and pending comments and product reviews — e.g. “reach me at ada@example.com”. Spam and trash are skipped. These people didn’t sign up, so only turn this on if you may email them.', 'emerge-mail' ),
+				'available'        => true,
+				'unavailable_note' => '',
+				// Off until chosen — unlike the others, even on a site that
+				// has never saved its sources.
+				'default'          => false,
+			),
 			Contact::SOURCE_WC_ORDER          => array(
 				'label'            => __( 'WooCommerce customers', 'emerge-mail' ),
 				'description'      => __( 'Distinct billing emails from past orders.', 'emerge-mail' ),
@@ -108,7 +117,7 @@ class Settings_Screen {
 	public static function enabled_sources(): array {
 		$stored = get_option( self::OPTION_SOURCES, null );
 		if ( null === $stored ) {
-			return array_keys( self::available_sources() );
+			return array_keys( array_filter( self::available_sources(), static fn( array $info ): bool => $info['default'] ?? true ) );
 		}
 		$allowed = array_keys( self::available_sources() );
 		return array_values( array_intersect( $allowed, (array) $stored ) );

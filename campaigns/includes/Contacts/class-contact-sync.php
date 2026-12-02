@@ -47,6 +47,9 @@ class Contact_Sync {
 		if ( in_array( Contact::SOURCE_COMMENT, $sources, true ) ) {
 			$this->sync_comment_authors();
 		}
+		if ( in_array( Contact::SOURCE_COMMENT_CONTENT, $sources, true ) ) {
+			$this->sync_comment_content_emails();
+		}
 		if ( in_array( Contact::SOURCE_WC_ORDER, $sources, true ) ) {
 			$this->sync_wc_orders();
 		}
@@ -373,6 +376,90 @@ class Contact_Sync {
 		// the account-backed sources below, which do orphan on record removal.)
 
 		return $touched;
+	}
+
+	/**
+	 * Email addresses written inside comment and product-review text —
+	 * "reach me at ada@example.com", a mailto: link — as opposed to the
+	 * commenter's own address (sync_comment_authors()). Approved and pending
+	 * only: spam and trash are full of planted and fake addresses, which
+	 * would bounce and hurt every sender. No names (the text doesn't say whose
+	 * an address is), and recorded as imported — these people didn't sign up.
+	 *
+	 * Additive like the comment-author source: a contact found here is never
+	 * orphaned when the comment goes. An address already on file keeps its
+	 * own source and status (upsert_by_email never re-subscribes).
+	 *
+	 * @return int Number of contacts touched.
+	 */
+	public function sync_comment_content_emails(): int {
+		$paged   = 1;
+		$touched = 0;
+		$seen    = array();
+
+		do {
+			$comments = get_comments(
+				array(
+					'number'   => self::BATCH_SIZE,
+					'paged'    => $paged,
+					'orderby'  => 'comment_ID',
+					'order'    => 'ASC',
+					// 'all' is approved + pending (see sync_comment_authors()).
+					'status'   => 'all',
+					'type__in' => array( 'comment', 'review' ),
+				)
+			);
+			if ( empty( $comments ) ) {
+				break;
+			}
+			foreach ( $comments as $comment ) {
+				foreach ( self::emails_in_text( (string) ( $comment->comment_content ?? '' ) ) as $email ) {
+					if ( isset( $seen[ $email ] ) ) {
+						continue;
+					}
+					$seen[ $email ] = true;
+					$id = $this->contacts->upsert_by_email(
+						array(
+							'email'         => $email,
+							'source'        => Contact::SOURCE_COMMENT_CONTENT,
+							'source_id'     => (int) $comment->comment_ID,
+							'consent_basis' => Contact::CONSENT_IMPORTED,
+							'subscribed_at' => isset( $comment->comment_date_gmt ) ? (string) $comment->comment_date_gmt : null,
+						)
+					);
+					if ( $id > 0 ) {
+						++$touched;
+					}
+				}
+			}
+			++$paged;
+		} while ( count( $comments ) === self::BATCH_SIZE );
+
+		return $touched;
+	}
+
+	/**
+	 * Valid, distinct, lowercased email addresses in a piece of text or HTML
+	 * (including mailto: links and entity-encoded addresses).
+	 *
+	 * @return array<int, string>
+	 */
+	public static function emails_in_text( string $text ): array {
+		if ( '' === $text || ! str_contains( $text, '@' ) && ! str_contains( $text, '&#64;' ) && ! str_contains( $text, '&commat;' ) ) {
+			return array();
+		}
+		$text = html_entity_decode( $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		if ( ! preg_match_all( '/[a-z0-9._%+\-]+@[a-z0-9\-]+(?:\.[a-z0-9\-]+)*\.[a-z]{2,}/i', $text, $matches ) ) {
+			return array();
+		}
+		$out = array();
+		foreach ( $matches[0] as $match ) {
+			$email = strtolower( sanitize_email( trim( $match, '.-' ) ) );
+			if ( '' !== $email && is_email( $email ) ) {
+				$out[ $email ] = true;
+			}
+		}
+		return array_keys( $out );
 	}
 
 	/**

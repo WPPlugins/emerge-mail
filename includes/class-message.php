@@ -103,7 +103,7 @@ class Message {
 	 *  - From: connection's mailbox address. The display name uses the
 	 *    user-configured "From name" setting, falling back to the site title.
 	 *  - Reply-To: WordPress admin email, only when the admin has opted in
-	 *    AND the mailbox we're sending through is a different address.
+	 *    AND the message's From address (a caller's own, or the mailbox's) differs.
 	 *
 	 * @param array<string, mixed> $connection
 	 */
@@ -125,13 +125,16 @@ class Message {
 			);
 		}
 
-		$reply_to = $this->reply_to;
+		// Compared with the From the message actually goes out with — a
+		// caller's own From header wins over the mailbox address.
+		$sent_from = sanitize_email( (string) ( $from['email'] ?? '' ) );
+		$reply_to  = $this->reply_to;
 		if (
 			null === $reply_to
 			&& $reply_to_admin
 			&& '' !== $admin_email
-			&& '' !== $effective_from
-			&& 0 !== strcasecmp( $admin_email, $effective_from )
+			&& '' !== $sent_from
+			&& 0 !== strcasecmp( $admin_email, $sent_from )
 		) {
 			$reply_to = array( 'email' => $admin_email );
 		}

@@ -330,6 +330,7 @@ $emerge_senders_url = is_array( $platform_account ) ? (string) ( ( (array) ( $pl
 						</p>
 					</td>
 				</tr>
+				<?php if ( ! $platform_linked ) : /* Connected, Emerge's own default Reply-To applies; the saved preference stays for this site's own connections. */ ?>
 				<tr>
 					<th scope="row"><?php esc_html_e( 'Reply-To', 'emerge-mail' ); ?></th>
 					<td>
@@ -343,6 +344,7 @@ $emerge_senders_url = is_array( $platform_account ) ? (string) ( ( (array) ( $pl
 						</fieldset>
 					</td>
 				</tr>
+				<?php endif; ?>
 				<?php if ( $platform_linked ) : ?>
 					<?php /* Rotation across senders is set in Emerge (Senders → Sender settings); the saved local preference is left untouched for when Emerge is disconnected. */ ?>
 				<?php elseif ( $emerge_enabled_count >= 2 ) : ?>

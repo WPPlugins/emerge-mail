@@ -200,14 +200,14 @@ class Admin {
 			$update = array();
 			// Sender settings — shown once there's something to send through.
 			if ( ! empty( $_POST['emerge_mail_sender_settings_fields'] ) ) {
-				$update['ignore_from']    = ! empty( $_POST['emerge_ignore_from'] );
-				$update['reply_to_admin'] = ! empty( $_POST['emerge_reply_to_admin'] );
-				$update['from_name']      = isset( $_POST['emerge_from_name'] )
+				$update['ignore_from'] = ! empty( $_POST['emerge_ignore_from'] );
+				$update['from_name']   = isset( $_POST['emerge_from_name'] )
 					? sanitize_text_field( wp_unslash( $_POST['emerge_from_name'] ) )
 					: '';
-				// With Emerge connected, rotation is set in Emerge and the
-				// Throttle field isn't shown — keep the saved preference.
+				// With Emerge connected, rotation and Reply-To are set in Emerge
+				// and their fields aren't shown — keep the saved preferences.
 				if ( ! $this->platform->is_linked() ) {
+					$update['reply_to_admin'] = ! empty( $_POST['emerge_reply_to_admin'] );
 					$update['throttle_bulk'] = ! empty( $_POST['emerge_throttle_bulk'] );
 					$update['throttle_mode'] = isset( $_POST['emerge_throttle_mode'] )
 						? sanitize_key( wp_unslash( $_POST['emerge_throttle_mode'] ) )

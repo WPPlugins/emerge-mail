@@ -508,10 +508,11 @@ class Platform {
 			$from_name = '' !== $configured ? $configured : wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES );
 		}
 
+		// Only a Reply-To the email itself carries (a contact form's "reply to
+		// the visitor", say). Otherwise Emerge applies the workspace's default
+		// Reply-To (Senders → Sender settings); the "Reply-To" setting here is
+		// for this site's own connections only.
 		$reply_to = (string) ( $message->reply_to['email'] ?? '' );
-		if ( '' === $reply_to && $this->settings->is_reply_to_admin_enabled() ) {
-			$reply_to = sanitize_email( (string) get_option( 'admin_email' ) );
-		}
 
 		// Emerge's one transactional endpoint, shared with its public send
 		// API; a linked site may use it on any plan.

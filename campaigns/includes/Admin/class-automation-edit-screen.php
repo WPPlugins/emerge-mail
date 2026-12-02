@@ -411,8 +411,8 @@ class Automation_Edit_Screen {
 						<td>
 							<input type="email" id="from_email" name="from_email" class="regular-text"
 								value="<?php echo esc_attr( $automation->from_email ?? '' ); ?>"
-								placeholder="<?php echo esc_attr( (string) get_option( 'admin_email' ) ); ?>" />
-							<p class="description"><?php esc_html_e( 'Automation emails go out from your Emerge sender’s address. Replies go to this address instead, when it’s set.', 'emerge-mail' ); ?></p>
+								placeholder="<?php esc_attr_e( 'Emerge’s default', 'emerge-mail' ); ?>" />
+							<p class="description"><?php esc_html_e( 'Automation emails go out from your Emerge sender’s address. Replies go to this address instead, when it’s set; leave it blank for Emerge’s default.', 'emerge-mail' ); ?></p>
 						</td>
 					</tr>
 				</tbody>

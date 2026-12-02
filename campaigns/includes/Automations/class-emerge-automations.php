@@ -89,7 +89,9 @@ final class Emerge_Automations {
 				'subject'  => Merge_Tags::normalize_tags( $rendered['subject'] ),
 				'html'     => Merge_Tags::normalize_tags( $rendered['html'] ),
 				'fromName' => '' !== $automation->from_name ? $automation->from_name : wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ),
-				'replyTo'  => '' !== $automation->from_email ? $automation->from_email : (string) get_option( 'admin_email' ),
+				// Blank leaves replies to the Emerge sender's own settings, as for
+				// campaigns — not the admin email.
+				'replyTo'  => $automation->from_email,
 			);
 		}
 

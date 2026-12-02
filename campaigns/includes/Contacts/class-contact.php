@@ -32,6 +32,8 @@ final class Contact {
 	public const SOURCE_WP_USER               = 'wp_user';
 	public const SOURCE_WC_ORDER              = 'wc_order';
 	public const SOURCE_COMMENT               = 'comment';
+	// Addresses written inside comment / review text (not the commenter's own).
+	public const SOURCE_COMMENT_CONTENT       = 'comment_content';
 	public const SOURCE_JETPACK_FEEDBACK      = 'jetpack_feedback';
 	public const SOURCE_JETPACK_SUBSCRIPTIONS = 'jetpack_subscriptions';
 	public const SOURCE_MAILPOET              = 'mailpoet';
@@ -163,6 +165,7 @@ final class Contact {
 			self::SOURCE_WP_USER,
 			self::SOURCE_WC_ORDER,
 			self::SOURCE_COMMENT,
+			self::SOURCE_COMMENT_CONTENT,
 			self::SOURCE_JETPACK_FEEDBACK,
 			self::SOURCE_JETPACK_SUBSCRIPTIONS,
 			self::SOURCE_MAILPOET,

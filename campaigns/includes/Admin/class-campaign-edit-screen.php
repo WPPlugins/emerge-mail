@@ -610,9 +610,9 @@ class Campaign_Edit_Screen {
 						<td>
 							<input type="email" id="from_email" name="from_email" class="regular-text"
 								value="<?php echo esc_attr( $campaign->from_email ?? '' ); ?>"
-								placeholder="<?php echo esc_attr( (string) get_option( 'admin_email' ) ); ?>"
+								placeholder="<?php esc_attr_e( 'Emerge’s default', 'emerge-mail' ); ?>"
 								<?php disabled( ! $is_editable ); ?> />
-							<p class="description"><?php esc_html_e( 'Campaigns go out from your Emerge sender’s address. Replies go to this address instead, when it’s set.', 'emerge-mail' ); ?></p>
+							<p class="description"><?php esc_html_e( 'Campaigns go out from your Emerge sender’s address. Replies go to this address instead, when it’s set; leave it blank for Emerge’s default.', 'emerge-mail' ); ?></p>
 						</td>
 					</tr>
 					<?php if ( ! $is_newsletter ) : // Broadcasts pick a one-off date+time; newsletters fold their time into Cadence below. ?>

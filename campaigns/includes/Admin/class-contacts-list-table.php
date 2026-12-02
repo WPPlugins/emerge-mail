@@ -208,6 +208,7 @@ class Contacts_List_Table extends \WP_List_Table {
 			Contact::SOURCE_WP_USER           => __( 'WordPress user', 'emerge-mail' ),
 			Contact::SOURCE_WC_ORDER          => __( 'WooCommerce order', 'emerge-mail' ),
 			Contact::SOURCE_COMMENT           => __( 'Comment / review', 'emerge-mail' ),
+			Contact::SOURCE_COMMENT_CONTENT   => __( 'Comment / review text', 'emerge-mail' ),
 			Contact::SOURCE_JETPACK_FEEDBACK  => __( 'Jetpack feedback', 'emerge-mail' ),
 			Contact::SOURCE_JETPACK_SUBSCRIPTIONS => __( 'Jetpack subscriber', 'emerge-mail' ),
 			Contact::SOURCE_MAILPOET          => __( 'MailPoet subscriber', 'emerge-mail' ),

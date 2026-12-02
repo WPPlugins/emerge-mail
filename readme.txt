@@ -4,7 +4,7 @@ Tags: smtp, newsletter, email-marketing, gmail, transactional-email
 Requires at least: 5.9
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 2.5.0
+Stable tag: 2.6.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -115,6 +115,11 @@ If a mailbox is connected directly on your site rather than through Emerge, emai
 
 == Changelog ==
 
+= 2.6.0 =
+* New: "Comment & WooCommerce reviewer content" in Settings → Campaign contacts → Sync from. When ticked, email addresses written inside the text of approved and pending comments and product reviews are added as subscribed contacts (spam and trash are skipped). It's off until you turn it on.
+* Changed: on a site connected to Emerge, Reply-To is now set in Emerge (Senders → Sender settings → Default Reply-To: your account email, another address, or none), for this site's email as well as campaigns and automations. The Reply-To setting here only shows while the site isn't connected; a Reply-To another plugin sets on its own email (a contact form's, say) is still kept. Emerge never adds a Reply-To that's the sending address itself.
+* Fixed: on a direct connection, the "Set Reply-To to your WordPress admin email" setting now compares against the From address the email actually goes out with, including one another plugin sets.
+
 = 2.5.0 =
 * New: a {{post_title}} merge tag for templates — the title of the new post, in emails sent by a "New post published" automation. It's empty in any other email, and test sends show "Example post title". The automation screen now mentions it.
 * Fixed: a campaign sent to an Emerge segment could be marked Sent before Emerge had sent it, when its hand-off was waiting on a retry. It now stays Sending until Emerge takes it.
@@ -167,5 +172,5 @@ If a mailbox is connected directly on your site rather than through Emerge, emai
 
 == Upgrade Notice ==
 
-= 2.5.0 =
-Adds a {{post_title}} merge tag for "New post published" automation emails, and fixes campaigns to Emerge segments that could be marked Sent too early.
+= 2.6.0 =
+Can add email addresses written in comments and product reviews as campaign contacts (off until you turn it on). Connected to Emerge? Reply-To is now set in Emerge → Senders.
