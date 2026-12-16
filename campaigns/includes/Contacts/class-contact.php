@@ -88,6 +88,15 @@ final class Contact {
 	}
 
 	/**
+	 * Whether a transactional email (the "new user registered" welcome) may
+	 * go to this contact: unlike a campaign, also after they unsubscribed
+	 * from marketing — never to an address that hard-bounced or complained.
+	 */
+	public function can_receive_transactional(): bool {
+		return in_array( $this->status, array( self::STATUS_SUBSCRIBED, self::STATUS_SOFT_BOUNCED, self::STATUS_UNSUBSCRIBED ), true );
+	}
+
+	/**
 	 * Statuses a campaign may send to. Subscribed plus soft-bounced — a soft
 	 * bounce is transient, so those contacts stay in the audience. Hard
 	 * bounces, complaints, unsubscribes, and orphans are excluded.

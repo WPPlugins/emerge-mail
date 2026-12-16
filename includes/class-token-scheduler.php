@@ -14,10 +14,14 @@ class Token_Scheduler {
 	public const HOOK = 'emerge_mail_maintain_tokens';
 	public const GROUP = 'emerge-mail';
 
+	/** Direct connections that sign in through Emerge's legacy OAuth proxy. */
+	private const PROXY_PROVIDERS = array( 'gmail', 'microsoft' );
+
 	public function __construct(
 		private readonly Settings $settings,
 		private readonly Connection_Store $connections,
 		private readonly Provider_Factory $providers,
+		private readonly ?Platform $platform = null,
 	) {}
 
 	public function register(): void {
@@ -53,7 +57,33 @@ class Token_Scheduler {
 		wp_clear_scheduled_hook( self::HOOK );
 	}
 
+	/**
+	 * A site connected to Emerge sends through its Emerge senders, so a direct
+	 * Gmail or Microsoft connection set up before 2.0 is only a fallback there
+	 * — and the last thing still using Emerge's legacy OAuth proxy. Removes
+	 * them (the same mailbox can be added as a sender in Emerge). Runs on
+	 * update to 2.6.1 and on every maintenance run, so a site that connects
+	 * later is covered too. API-key connections are left alone.
+	 *
+	 * @return int How many connections were removed.
+	 */
+	public function retire_proxy_connections(): int {
+		if ( ! $this->platform || ! $this->platform->is_linked() ) {
+			return 0;
+		}
+		$removed = 0;
+		foreach ( $this->connections->all() as $connection ) {
+			if ( in_array( (string) ( $connection['provider'] ?? '' ), self::PROXY_PROVIDERS, true ) ) {
+				$this->connections->delete( (string) ( $connection['id'] ?? '' ) );
+				++$removed;
+			}
+		}
+		return $removed;
+	}
+
 	public function run(): void {
+		$this->retire_proxy_connections();
+
 		foreach ( $this->connections->all() as $connection ) {
 			if ( ( $connection['status'] ?? '' ) !== 'active' ) {
 				continue;

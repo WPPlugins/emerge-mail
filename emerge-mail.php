@@ -3,9 +3,9 @@
  * Plugin Name:       Emerge Mail – SMTP, Newsletters & Email Marketing
  * Plugin URI:        https://emerge-email.com/wp-mail/
  * Description:       Send WordPress email and newsletters through your own Gmail, Microsoft 365, SES or SMTP with a free Emerge account — with bounce handling, tracking and contacts built in.
- * Version:           2.6.0
+ * Version:           2.6.1
  * Requires at least: 5.9
- * Tested up to:      7.1
+ * Tested up to:      7.2
  * Requires PHP:      8.1
  * Author:            Redigit
  * Author URI:        https://redigit.net/
@@ -15,7 +15,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'EMERGE_MAIL_VERSION', '2.6.0' );
+define( 'EMERGE_MAIL_VERSION', '2.6.1' );
 define( 'EMERGE_MAIL_FILE', __FILE__ );
 define( 'EMERGE_MAIL_PATH', plugin_dir_path( __FILE__ ) );
 define( 'EMERGE_MAIL_URL', plugin_dir_url( __FILE__ ) );

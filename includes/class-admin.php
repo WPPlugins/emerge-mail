@@ -7,6 +7,9 @@ defined( 'ABSPATH' ) || exit;
 class Admin {
 
 	public const PAGE_SLUG          = 'emerge-mail';
+
+	/** When direct connections set up on the site stop sending (UTC). */
+	public const DIRECT_CONNECTIONS_CUTOFF = '2027-02-01';
 	// The old Settings page, merged into the top-level page in 2.3.0 — kept
 	// only as a redirect for bookmarks and links.
 	public const PAGE_SLUG_CONTROLS = 'emerge-mail-controls';
@@ -29,6 +32,11 @@ class Admin {
 		private readonly Log_Store $log_store,
 		private readonly Platform $platform,
 	) {}
+
+	/** DIRECT_CONNECTIONS_CUTOFF in the site's date format. */
+	public static function direct_connections_cutoff(): string {
+		return wp_date( (string) get_option( 'date_format' ), (int) strtotime( self::DIRECT_CONNECTIONS_CUTOFF . ' 12:00:00 UTC' ) );
+	}
 
 	public function register(): void {
 		// Priorities place the campaigns module's screens (Contacts…
@@ -545,7 +553,13 @@ class Admin {
 			printf(
 				'<div class="notice notice-warning"><p><strong>%s</strong><br />%s</p><p><a href="%s" class="button button-primary">%s</a></p></div>',
 				esc_html__( 'Emerge Mail: move your email connections to Emerge', 'emerge-mail' ),
-				esc_html__( 'Your site’s email sends through connections set up directly on this site. They’re no longer supported and will stop working in a future update — after that, WordPress’s default mail would send your email. Connect a free Emerge account (up to 300 emails a day) and add the same accounts as senders there.', 'emerge-mail' ),
+				esc_html(
+					sprintf(
+						/* translators: %s: date, e.g. February 1, 2027 */
+						__( 'Your site’s email sends through connections set up directly on this site. They’re no longer supported and stop working on %s — after that, WordPress’s default mail would send your email. Connect a free Emerge account (up to 300 emails a day) and add the same accounts as senders there.', 'emerge-mail' ),
+						self::direct_connections_cutoff()
+					)
+				),
 				esc_url( menu_page_url( self::PAGE_SLUG, false ) ),
 				esc_html__( 'Connect Emerge', 'emerge-mail' )
 			);

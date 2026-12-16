@@ -78,20 +78,24 @@ final class Emerge_Automations {
 			if ( ! $template ) {
 				return new \WP_Error( 'emerge_mail_no_template', __( 'This automation’s template no longer exists.', 'emerge-mail' ) );
 			}
-			// The recipient's own tags stay for Emerge; there's no per-person
-			// "view in browser" page for an automation email.
-			$context  = array_merge( $this->merge_tags->context_for_emerge_audience(), array( 'view_in_browser_url' => '' ) );
+			// The welcome is a one-time transactional email, not marketing:
+			// Emerge sends it without List-Unsubscribe or a footer, marked
+			// Auto-Submitted, and to people who unsubscribed from campaigns
+			// too. The recipient's own tags stay for Emerge; there's no
+			// per-person "view in browser" page, and no unsubscribe link.
+			$context  = array_merge( $this->merge_tags->context_for_emerge_audience(), self::transactional_links() );
 			$rendered = $this->renderer->render( $template, $context );
-			// …so drop the footer's now-empty "View in browser" link (and the
-			// separator after it) rather than send a link that goes nowhere.
-			$rendered['html'] = (string) preg_replace( '/<a\b[^>]*\bhref=""[^>]*>[^<]*<\/a>\s*(?:&nbsp;|\x{00A0})*·(?:&nbsp;|\x{00A0})*\s*/u', '', $rendered['html'] );
+			// …so drop the footer's now-empty links (and their separators)
+			// rather than send links that go nowhere.
+			$rendered['html'] = Template_Renderer::strip_empty_links( $rendered['html'] );
 			$payload += array(
-				'subject'  => Merge_Tags::normalize_tags( $rendered['subject'] ),
-				'html'     => Merge_Tags::normalize_tags( $rendered['html'] ),
-				'fromName' => '' !== $automation->from_name ? $automation->from_name : wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ),
+				'transactional' => true,
+				'subject'       => Merge_Tags::normalize_tags( $rendered['subject'] ),
+				'html'          => Merge_Tags::normalize_tags( $rendered['html'] ),
+				'fromName'      => '' !== $automation->from_name ? $automation->from_name : wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ),
 				// Blank leaves replies to the Emerge sender's own settings, as for
 				// campaigns — not the admin email.
-				'replyTo'  => $automation->from_email,
+				'replyTo'       => $automation->from_email,
 			);
 		}
 
@@ -102,6 +106,19 @@ final class Emerge_Automations {
 		$platform_id = (string) ( $result['id'] ?? '' );
 		self::remember( $automation->id, $platform_id );
 		return $platform_id;
+	}
+
+	/**
+	 * Merge values for a welcome email's footer links: none — it has no
+	 * "view in browser" page and, being transactional, no unsubscribe link.
+	 *
+	 * @return array<string, string>
+	 */
+	public static function transactional_links(): array {
+		return array(
+			'view_in_browser_url' => '',
+			'unsubscribe_url'     => '',
+		);
 	}
 
 	/** Option mapping each automation to its Emerge automation's id. */
@@ -191,7 +208,9 @@ final class Emerge_Automations {
 		$automation = $this->automations->find( (int) $automation_id );
 		$contact    = $this->contacts->find( (int) $contact_id );
 		$platform   = self::platform();
-		if ( ! $automation || ! $automation->is_active() || ! $contact || ! $contact->is_mailable() || ! $platform ) {
+		// A welcome is transactional: it still goes to someone who
+		// unsubscribed from campaigns, never to a bounced or complained address.
+		if ( ! $automation || ! $automation->is_active() || ! $contact || ! $contact->can_receive_transactional() || ! $platform ) {
 			return;
 		}
 

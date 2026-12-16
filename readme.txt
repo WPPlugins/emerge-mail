@@ -2,9 +2,9 @@
 Contributors: redigit
 Tags: smtp, newsletter, email-marketing, gmail, transactional-email
 Requires at least: 5.9
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 2.6.0
+Stable tag: 2.6.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -115,6 +115,13 @@ If a mailbox is connected directly on your site rather than through Emerge, emai
 
 == Changelog ==
 
+= 2.6.1 =
+* Changed: the "New user registered" welcome email is now sent as a transactional email, not a campaign: no unsubscribe link (in test sends too) or List-Unsubscribe header, and marked as automated (Auto-Submitted, X-Emerge-Type: transactional). Mail relays and plugins that hold back bulk mail now deliver it. It also reaches someone who unsubscribed from campaigns; addresses that bounced or complained are still skipped. Existing welcome automations switch over the next time they send. Needs the current version of Emerge.
+* Changed: direct email connections set up on the site before 2.0 stop working on February 1, 2027, and the warning on sites still using them now says so. Connect a free Emerge account and add the same mailboxes as senders there to keep sending from them. On a site already connected to Emerge, direct Gmail and Microsoft connections are removed now: Emerge sends the site's email, and they were only a fallback.
+* Tested with WordPress 7.2.
+* Fixed: a hard bounce or spam complaint from Emerge is now recorded on a contact who had already unsubscribed.
+* Fixed: deleting the plugin now also clears its pending welcome-email and segment-update jobs, and the expiry entries of its temporary data.
+
 = 2.6.0 =
 * New: "Comment & WooCommerce reviewer content" in Settings → Campaign contacts → Sync from. When ticked, email addresses written inside the text of approved and pending comments and product reviews are added as subscribed contacts (spam and trash are skipped). It's off until you turn it on.
 * Changed: on a site connected to Emerge, Reply-To is now set in Emerge (Senders → Sender settings → Default Reply-To: your account email, another address, or none), for this site's email as well as campaigns and automations. The Reply-To setting here only shows while the site isn't connected; a Reply-To another plugin sets on its own email (a contact form's, say) is still kept. Emerge never adds a Reply-To that's the sending address itself.
@@ -172,5 +179,5 @@ If a mailbox is connected directly on your site rather than through Emerge, emai
 
 == Upgrade Notice ==
 
-= 2.6.0 =
-Can add email addresses written in comments and product reviews as campaign contacts (off until you turn it on). Connected to Emerge? Reply-To is now set in Emerge → Senders.
+= 2.6.1 =
+Welcome emails for new users now go out as transactional email. Direct email connections set up before 2.0 stop working on February 1, 2027 — connect Emerge to keep sending.

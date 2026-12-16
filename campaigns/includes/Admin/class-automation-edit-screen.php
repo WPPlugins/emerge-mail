@@ -5,6 +5,7 @@ namespace Emerge\Campaigns\Admin;
 use Emerge\Campaigns\Automations\Automation;
 use Emerge\Campaigns\Automations\Automation_Launcher;
 use Emerge\Campaigns\Automations\Automation_Repository;
+use Emerge\Campaigns\Automations\Emerge_Automations;
 use Emerge\Campaigns\Plugin;
 use Emerge\Campaigns\Segments\Segment;
 use Emerge\Campaigns\Segments\Segment_Repository;
@@ -219,8 +220,17 @@ class Automation_Edit_Screen {
 		if ( Automation::TRIGGER_NEW_POST !== $automation->trigger_type ) {
 			$context['post_title'] = '';
 		}
+		// The welcome goes out transactional: no unsubscribe or "view in
+		// browser" link, as Emerge sends it (Emerge_Automations::sync()).
+		$welcome = Automation::TRIGGER_NEW_USER === $automation->trigger_type;
+		if ( $welcome ) {
+			$context = array_merge( $context, Emerge_Automations::transactional_links() );
+		}
 
 		$rendered = $this->renderer->render( $template, $context );
+		if ( $welcome ) {
+			$rendered['html'] = Template_Renderer::strip_empty_links( $rendered['html'] );
+		}
 
 		$headers = Admin_Menu::test_send_headers( $automation->from_name, $automation->from_email );
 
@@ -395,7 +405,8 @@ class Automation_Edit_Screen {
 						<th scope="row"><?php esc_html_e( 'Audience', 'emerge-mail' ); ?></th>
 						<td>
 							<input type="text" class="regular-text" value="<?php esc_attr_e( 'Self — the user who just registered', 'emerge-mail' ); ?>" disabled />
-							<p class="description"><?php esc_html_e( 'Fixed for this trigger — always the one person who just registered.', 'emerge-mail' ); ?></p>
+							<p class="description"><?php esc_html_e( 'Fixed for this trigger — always the one person who just registered, once.', 'emerge-mail' ); ?></p>
+							<p class="description"><?php esc_html_e( 'Sent as a transactional email: no unsubscribe link (the template’s {{unsubscribe_url}} is left out) and no List-Unsubscribe header, so it also reaches people who unsubscribed from campaigns. Addresses that bounced or complained are still skipped.', 'emerge-mail' ); ?></p>
 						</td>
 					</tr>
 					<tr>

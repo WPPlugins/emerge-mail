@@ -89,9 +89,16 @@ foreach ( array( 'automation_runs', 'automations', 'events', 'recurring_unsubscr
 	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Uninstall path: $emerge_table is built from $wpdb->prefix + a hard-coded suffix; DROP TABLE is the intent.
 	$wpdb->query( "DROP TABLE IF EXISTS {$emerge_table}" );
 }
-// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Uninstall cleanup of our own option/transient rows; LIKE pattern bound via prepare.
-$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s", $wpdb->esc_like( 'emerge_mail_campaigns_' ) . '%', $wpdb->esc_like( '_transient_emerge_mail_campaigns_' ) . '%' ) );
-foreach ( array( 'emerge_mail_campaigns_sync_contacts', 'emerge_mail_campaigns_send_batch', 'emerge_mail_campaigns_start_campaign', 'emerge_mail_campaigns_promote_scheduled', 'emerge_mail_campaigns_recurrence_sweep', 'emerge_mail_campaigns_recovery_sweep' ) as $emerge_hook ) {
+// Its options, and its transients with their expiry rows — including the
+// subscribe form's rate-limit and result transients and admin notices, which
+// keep the public `emerge_campaigns_` names.
+$emerge_like = array();
+foreach ( array( 'emerge_mail_campaigns_', '_transient_emerge_mail_campaigns_', '_transient_timeout_emerge_mail_campaigns_', '_transient_emerge_campaigns_', '_transient_timeout_emerge_campaigns_' ) as $emerge_prefix ) {
+	$emerge_like[] = $wpdb->esc_like( $emerge_prefix ) . '%';
+}
+// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Uninstall cleanup of our own option/transient rows; LIKE patterns bound via prepare.
+$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s", $emerge_like ) );
+foreach ( array( 'emerge_mail_campaigns_sync_contacts', 'emerge_mail_campaigns_send_batch', 'emerge_mail_campaigns_start_campaign', 'emerge_mail_campaigns_promote_scheduled', 'emerge_mail_campaigns_recurrence_sweep', 'emerge_mail_campaigns_recovery_sweep', 'emerge_mail_campaigns_welcome', 'emerge_mail_campaigns_push_segment_change' ) as $emerge_hook ) {
 	wp_clear_scheduled_hook( $emerge_hook );
 	if ( function_exists( 'as_unschedule_all_actions' ) ) {
 		// By hook alone, so actions carrying a campaign id go too.

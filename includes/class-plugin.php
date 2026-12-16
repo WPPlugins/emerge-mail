@@ -10,6 +10,7 @@ final class Plugin {
 
 	/** Set at boot — the campaigns module sends through it (Platform). */
 	private ?Platform $platform = null;
+	private ?Token_Scheduler $token_scheduler = null;
 
 	public static function instance(): self {
 		if ( null === self::$instance ) {
@@ -81,7 +82,8 @@ final class Plugin {
 		$promoter     = new Soft_Bounce_Promoter( $log_store );
 
 		( new Mailer( $settings, $orchestrator, $suppressor, $platform ) )->register();
-		( new Token_Scheduler( $settings, $connections, $providers ) )->register();
+		$this->token_scheduler = new Token_Scheduler( $settings, $connections, $providers, $platform );
+		$this->token_scheduler->register();
 		( new Suppression_Manager( $settings, $log_store ) )->register();
 		( new Admin( $settings, $connections, $oauth, $orchestrator, $log_store, $platform ) )->register();
 
@@ -143,6 +145,12 @@ final class Plugin {
 			// email it sends. Drop its URL secret.
 			if ( version_compare( $stored, '2.2.0', '<' ) ) {
 				delete_option( 'emerge_mail_webhook_secret' );
+			}
+
+			// 2.6.1: a site connected to Emerge drops its direct Gmail and
+			// Microsoft connections (Token_Scheduler::retire_proxy_connections()).
+			if ( version_compare( $stored, '2.6.1', '<' ) && $this->token_scheduler ) {
+				$this->token_scheduler->retire_proxy_connections();
 			}
 
 			update_option( Settings::OPTION_DB_VERSION, EMERGE_MAIL_VERSION, false );

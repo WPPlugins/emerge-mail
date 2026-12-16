@@ -81,7 +81,12 @@ class Platform_Contact_Sync {
 			return;
 		}
 		$contact = $this->contacts->find_by_email( $email );
-		if ( ! $contact || ! $contact->is_mailable() ) {
+		// An unsubscribed contact still gets transactional email (the
+		// welcome), so its bounce or complaint is recorded too.
+		$suppressed_after_unsubscribe = $contact
+			&& Contact::STATUS_UNSUBSCRIBED === $contact->status
+			&& in_array( $local, array( Contact::STATUS_BOUNCED, Contact::STATUS_COMPLAINED ), true );
+		if ( ! $contact || ( ! $contact->is_mailable() && ! $suppressed_after_unsubscribe ) ) {
 			return;
 		}
 		if ( Contact::STATUS_UNSUBSCRIBED === $local ) {

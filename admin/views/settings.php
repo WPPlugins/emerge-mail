@@ -88,7 +88,15 @@ $emerge_senders_url = is_array( $platform_account ) ? (string) ( ( (array) ( $pl
 		<div class="notice notice-warning inline emerge-retire-note">
 			<p>
 				<strong><?php esc_html_e( 'Direct email connections are no longer supported', 'emerge-mail' ); ?></strong><br />
-				<?php esc_html_e( 'Your site’s email still sends through the connections below, but they’ll stop working in a future update and new ones can’t be added. Connect Emerge above and add the same accounts as senders there — free for up to 300 emails a day.', 'emerge-mail' ); ?>
+				<?php
+				echo esc_html(
+					sprintf(
+						/* translators: %s: date, e.g. February 1, 2027 */
+						__( 'Your site’s email still sends through the connections below, but they stop working on %s and new ones can’t be added. Connect Emerge above and add the same accounts as senders there — free for up to 300 emails a day.', 'emerge-mail' ),
+						\Emerge_Mail\Admin::direct_connections_cutoff()
+					)
+				);
+				?>
 			</p>
 		</div>
 	<?php endif; ?>

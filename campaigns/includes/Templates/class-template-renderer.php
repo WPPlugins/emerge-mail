@@ -124,6 +124,23 @@ class Template_Renderer {
 	 * `href="{{unsubscribe_url}}"` comes out as `%7B%7Bunsubscribe_url%7D%7D`,
 	 * which no merge step recognizes — the link ships dead. Put the tags back.
 	 */
+	/**
+	 * Drops links left with an empty href — a {{view_in_browser_url}} or
+	 * {{unsubscribe_url}} that has nothing to point at in this email — with
+	 * the " · " separator beside each, so the footer doesn't show a link to
+	 * nowhere or a stray dot.
+	 */
+	public static function strip_empty_links( string $html ): string {
+		$link = '<a\b[^>]*\bhref=""[^>]*>[^<]*<\/a>';
+		$sep  = '\s*(?:&nbsp;|\x{00A0})*·(?:&nbsp;|\x{00A0})*\s*';
+		$html = (string) preg_replace( '/' . $link . $sep . '/u', '', $html );
+		$html = (string) preg_replace( '/' . $sep . $link . '/u', '', $html );
+		$html = (string) preg_replace( '/' . $link . '/u', '', $html );
+		// …and the line break that followed them when the footer's whole
+		// link row went.
+		return (string) preg_replace( '/(<td\b[^>]*\bclass="emerge-footer"[^>]*>)\s*<br\s*\/?>/', '$1', $html );
+	}
+
 	public static function restore_encoded_tags( string $html ): string {
 		return (string) preg_replace( '/%7B%7B\s*([a-z0-9_]+)\s*%7D%7D/i', '{{$1}}', $html );
 	}
