@@ -295,6 +295,26 @@ class Platform {
 	}
 
 	/**
+	 * Everything Emerge holds about an address in this site's workspace
+	 * (WordPress's Export Personal Data — Privacy).
+	 *
+	 * @return array<string, mixed>|\WP_Error
+	 */
+	public function privacy_export( string $email ) {
+		return $this->request( 'POST', '/privacy/export', array( 'email' => $email ), true, 30 );
+	}
+
+	/**
+	 * Erases an address from this site's workspace (WordPress's Erase
+	 * Personal Data — Privacy). Returns `erased` counts and `retained`.
+	 *
+	 * @return array<string, mixed>|\WP_Error
+	 */
+	public function privacy_erase( string $email ) {
+		return $this->request( 'POST', '/privacy/erase', array( 'email' => $email ), true, 30 );
+	}
+
+	/**
 	 * Create (or, before launch, update) a campaign keyed by our own
 	 * `externalId`: name, subject, html, fromName, replyTo, track,
 	 * unsubscribeLink, audience. Returns its summary — `id`, `status`,

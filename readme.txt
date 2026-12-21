@@ -4,7 +4,7 @@ Tags: smtp, newsletter, email-marketing, gmail, transactional-email
 Requires at least: 5.9
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 2.6.1
+Stable tag: 2.7.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -37,6 +37,7 @@ Turn on Newsletters & campaigns and grow an audience from the people already on 
 * **Live results** — see each campaign go out, with opens, clicks and bounces as they happen.
 * **Automations** — email your list when you publish a post, or welcome every new user.
 * **Subscribe forms** — a block, shortcode or widget, with double opt-in.
+* **Privacy requests handled** — WordPress's Export and Erase Personal Data tools cover your contacts, their email history and what Emerge holds for your site.
 
 = Quieter inbox for you =
 
@@ -86,6 +87,10 @@ Yes, under **Emerge Mail → Settings → Sender settings**. The From address is
 
 Any time. Disconnect and WordPress's own mail takes over. You can export your contacts from Emerge, and your templates and campaigns stay in WordPress.
 
+= How do I handle a GDPR data request? =
+
+Use WordPress's own tools: Tools › Export Personal Data and Erase Personal Data. They include everything Emerge Mail keeps on your site — the contact, the newsletters sent to them with opens and clicks, bounces and the Activity Log — and, when your site is connected, what Emerge holds for it. Someone who unsubscribed or bounced is kept as a bare address, so they're never emailed again, and an erased person isn't added back from your users, orders or forms unless they sign up again. Emerge's dashboard has the same under Contacts › Data request. Settings › Privacy has suggested text for your privacy policy.
+
 = What's removed when I delete the plugin? =
 
 Deleting Emerge Mail removes its settings, its connection to Emerge, the Activity Log and its campaign data. Your email templates are WordPress posts and stay. Disconnect first if you also want the site removed from your Emerge account.
@@ -102,6 +107,8 @@ Connecting is a one-time, secure sign-in: you approve the connection in Emerge, 
 
 When you connect, Emerge also receives your site's address and name and the admin email address. Disconnecting revokes the key, and nothing more is sent. Emerge handles this data as your processor: [Terms of Service](https://emerge-email.com/terms-of-service), [Privacy Policy](https://emerge-email.com/privacy-policy).
 
+Requests from the people you email are handled with WordPress's own tools: Tools › Export Personal Data and Erase Personal Data cover what Emerge Mail keeps on your site (newsletter contacts, sends, opens and clicks, bounces, the email log) and, when connected, what Emerge holds for your site. An address that unsubscribed or bounced is kept bare, so it isn't emailed again. Settings › Privacy includes suggested text for your privacy policy.
+
 If a mailbox is connected directly on your site rather than through Emerge, email for it goes straight to that provider — Google, Microsoft, SendGrid, Mailgun, Amazon SES, Brevo or your SMTP server — under that provider's terms; Google and Microsoft sign-ins go through Emerge's sign-in service, which keeps nothing ([terms](https://emerge-email.com/wp-mail/terms-of-service), [privacy](https://emerge-email.com/wp-mail/privacy-policy)).
 
 == Screenshots ==
@@ -114,6 +121,12 @@ If a mailbox is connected directly on your site rather than through Emerge, emai
 6. Activity Log: fallbacks, errors, bounces and suppressed notifications.
 
 == Changelog ==
+
+= 2.7.0 =
+* Added: Tools › Export Personal Data and Erase Personal Data now include Emerge Mail — the newsletter contact, its segments, campaign emails with opens and clicks, bounces, recurring-series opt-outs and the Activity Log — and, on a site connected to Emerge, everything Emerge holds about the address for this site (contact, consent records, campaign, automation and site emails, bounces, sign-up forms, opens and clicks). Needs the current version of Emerge.
+* Added: an address that unsubscribed, bounced or complained is kept bare on erasure (address and status only), on the site and on Emerge, so it isn't emailed again; WordPress reports it as retained.
+* Added: an erased person isn't added back to your contacts from users, orders, comments or form plugins; signing up again, or an admin adding them, brings them back.
+* Added: suggested privacy policy text under Settings › Privacy.
 
 = 2.6.1 =
 * Changed: the "New user registered" welcome email is now sent as a transactional email, not a campaign: no unsubscribe link (in test sends too) or List-Unsubscribe header, and marked as automated (Auto-Submitted, X-Emerge-Type: transactional). Mail relays and plugins that hold back bulk mail now deliver it. It also reaches someone who unsubscribed from campaigns; addresses that bounced or complained are still skipped. Existing welcome automations switch over the next time they send. Needs the current version of Emerge.
@@ -178,6 +191,9 @@ If a mailbox is connected directly on your site rather than through Emerge, emai
 * New: send your site's email and newsletters through a free Emerge account, with bounce handling and newsletters & campaigns built in.
 
 == Upgrade Notice ==
+
+= 2.7.0 =
+WordPress's Export and Erase Personal Data tools now cover Emerge Mail and, when connected, Emerge.
 
 = 2.6.1 =
 Welcome emails for new users now go out as transactional email. Direct email connections set up before 2.0 stop working on February 1, 2027 — connect Emerge to keep sending.

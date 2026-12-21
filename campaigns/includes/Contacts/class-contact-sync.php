@@ -96,6 +96,21 @@ class Contact_Sync {
 	}
 
 	/**
+	 * Upserts a contact found in a source — unless that person had their
+	 * data erased (Tools › Erase Personal Data, Emerge_Mail\Privacy): then
+	 * they're only added back by signing up again, never by being found.
+	 *
+	 * @param array<string, mixed> $data
+	 */
+	private function collect( array $data ): int {
+		$email = (string) ( $data['email'] ?? '' );
+		if ( class_exists( \Emerge_Mail\Privacy::class ) && \Emerge_Mail\Privacy::was_erased( $email ) ) {
+			return 0;
+		}
+		return $this->contacts->upsert_by_email( $data );
+	}
+
+	/**
 	 * Flip subscribed contacts of $source to orphaned when the source no longer
 	 * knows them. A contact is kept alive if EITHER its `source_id` is still in
 	 * $live_ids OR its email is still in $live_emails; it's orphaned only when
@@ -192,7 +207,7 @@ class Contact_Sync {
 				if ( '' === $first && '' === $last && ! empty( $user->display_name ) ) {
 					$first = (string) $user->display_name;
 				}
-				$id = $this->contacts->upsert_by_email(
+				$id = $this->collect(
 					array(
 						'email'         => $email,
 						'first_name'    => $first,
@@ -266,7 +281,7 @@ class Contact_Sync {
 				if ( '' === $email || ! is_email( $email ) ) {
 					continue;
 				}
-				$id = $this->contacts->upsert_by_email(
+				$id = $this->collect(
 					array(
 						'email'         => $email,
 						'first_name'    => (string) $order->get_billing_first_name(),
@@ -352,7 +367,7 @@ class Contact_Sync {
 				$author        = trim( (string) ( $comment->comment_author ?? '' ) );
 				[ $first, $last ] = $this->split_name( $author );
 
-				$id = $this->contacts->upsert_by_email(
+				$id = $this->collect(
 					array(
 						'email'         => $email,
 						'first_name'    => $first,
@@ -418,7 +433,7 @@ class Contact_Sync {
 						continue;
 					}
 					$seen[ $email ] = true;
-					$id = $this->contacts->upsert_by_email(
+					$id = $this->collect(
 						array(
 							'email'         => $email,
 							'source'        => Contact::SOURCE_COMMENT_CONTENT,
@@ -510,7 +525,7 @@ class Contact_Sync {
 
 				[ $first, $last ] = $this->split_name( $this->extract_feedback_author( (int) $post_id ) );
 
-				$id = $this->contacts->upsert_by_email(
+				$id = $this->collect(
 					array(
 						'email'         => $email,
 						'first_name'    => $first,
@@ -649,7 +664,7 @@ class Contact_Sync {
 					continue;
 				}
 				$live_emails[] = $email;
-				$id = $this->contacts->upsert_by_email(
+				$id = $this->collect(
 					array(
 						'email'         => $email,
 						'first_name'    => (string) ( $sub['first_name'] ?? '' ),
@@ -719,7 +734,7 @@ class Contact_Sync {
 					continue;
 				}
 				$live_emails[] = $email;
-				$id = $this->contacts->upsert_by_email(
+				$id = $this->collect(
 					array(
 						'email'         => $email,
 						'first_name'    => (string) ( $row['name'] ?? '' ),
@@ -793,7 +808,7 @@ class Contact_Sync {
 
 				[ $first, $last ] = $this->split_name( (string) ( $msg->from_name ?? '' ) );
 
-				$id = $this->contacts->upsert_by_email(
+				$id = $this->collect(
 					array(
 						'email'         => $email,
 						'first_name'    => $first,
@@ -883,7 +898,7 @@ class Contact_Sync {
 						}
 						$seen[ $email ] = true;
 
-						$id = $this->contacts->upsert_by_email(
+						$id = $this->collect(
 							array(
 								'email'         => $email,
 								'source'        => Contact::SOURCE_GRAVITY,
@@ -941,7 +956,7 @@ class Contact_Sync {
 					continue;
 				}
 				[ $first, $last ] = $this->split_name( (string) ( $customer->name ?? '' ) );
-				$id = $this->contacts->upsert_by_email(
+				$id = $this->collect(
 					array(
 						'email'         => $email,
 						'first_name'    => $first,
@@ -1021,7 +1036,7 @@ class Contact_Sync {
 				}
 				$live_emails[]    = $email;
 				[ $first, $last ] = $this->split_name( (string) ( $row['comment_author'] ?? '' ) );
-				$id = $this->contacts->upsert_by_email(
+				$id = $this->collect(
 					array(
 						'email'         => $email,
 						'first_name'    => $first,

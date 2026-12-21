@@ -65,6 +65,7 @@ final class Plugin {
 		require_once EMERGE_MAIL_PATH . 'includes/class-send-logger.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-bounce-recorder.php';
 		require_once EMERGE_MAIL_PATH . 'includes/class-platform-sync.php';
+		require_once EMERGE_MAIL_PATH . 'includes/class-privacy.php';
 	}
 
 	public function boot(): void {
@@ -89,6 +90,7 @@ final class Plugin {
 
 		( new Send_Logger( $log_store, new Bounce_Classifier(), $connections, $promoter ) )->register();
 		( new Platform_Sync( $platform, new Bounce_Recorder( $log_store, $promoter ) ) )->register();
+		( new Privacy( $platform ) )->register();
 
 		add_action( Log_Store::HOOK_PRUNE, array( $log_store, 'prune' ) );
 

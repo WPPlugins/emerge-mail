@@ -25,6 +25,7 @@ foreach (
 		'emerge_mail_webhook_secret',
 		'emerge_mail_platform_enc',
 		'emerge_mail_platform_cursor',
+		'emerge_mail_erased_addresses',
 		// Pre-1.5.0 bare-prefix names (renamed) and older legacy options.
 		'emerge_throttle_bulk',
 		'emerge_ignore_from',

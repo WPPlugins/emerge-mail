@@ -86,6 +86,13 @@ class Contact_Repository {
 			return $existing->id;
 		}
 
+		// A new contact from anywhere but the background collectors (which
+		// skip erased people — Contact_Sync::collect()) is someone signing
+		// up again after an erasure: collectors may find them from now on.
+		if ( class_exists( \Emerge_Mail\Privacy::class ) ) {
+			\Emerge_Mail\Privacy::forget_erased( $email );
+		}
+
 		$now = current_time( 'mysql' );
 
 		$insert = array(
