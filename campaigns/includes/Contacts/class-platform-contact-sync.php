@@ -124,8 +124,9 @@ class Platform_Contact_Sync {
 			$pushed_ids   = array();
 			foreach ( $rows as $row ) {
 				$status = (string) $row['status'];
-				// Only SYNCED_STATUSES go up.
-				if ( ! in_array( $status, self::SYNCED_STATUSES, true ) ) {
+				// Only SYNCED_STATUSES go up — and never a placeholder address
+				// (a contact made before it was flagged one).
+				if ( ! in_array( $status, self::SYNCED_STATUSES, true ) || Contact::is_placeholder_address( (string) $row['email'] ) ) {
 					continue;
 				}
 				if ( in_array( $status, array( Contact::STATUS_SUBSCRIBED, Contact::STATUS_SOFT_BOUNCED ), true ) ) {

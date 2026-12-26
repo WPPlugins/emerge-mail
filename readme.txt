@@ -4,7 +4,7 @@ Tags: smtp, newsletter, email-marketing, gmail, transactional-email
 Requires at least: 5.9
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 2.7.0
+Stable tag: 2.7.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -46,6 +46,8 @@ Stop the WordPress notifications you don't need — comment moderation, auto-upd
 = Built for developers too =
 
 Every bounce fires the `emerge_mail_bounce_received` action, and an `X-Emerge-Mail-Ref` header on a send comes back with it as `client_ref` — so your own code can act on undeliverable addresses.
+
+A login plugin that gives accounts a placeholder address (for example a social login that shares no email) can flag it with the `emerge_mail_is_placeholder_address` filter (`bool $is_placeholder, string $email`): such an address never becomes a contact, is never sent to Emerge, enrolled in an automation or included in a campaign, and its bounces never delete the account. The `emerge_mail_delete_bounced_user` filter (`bool $delete, WP_User $user, string $email`) can keep an account the hard-bounce cleanup would delete.
 
 == Installation ==
 
@@ -122,6 +124,15 @@ If a mailbox is connected directly on your site rather than through Emerge, emai
 
 == Changelog ==
 
+= 2.7.1 =
+* Fixed: the optional "Delete the linked WordPress user" hard-bounce cleanup only deletes an account whose current email is the address that bounced. Before, a member who had changed their email could lose their account when their old address bounced.
+* Added: the `emerge_mail_is_placeholder_address` filter, for login plugins that give accounts a placeholder address with no mailbox (for example a social login that shares no email). A flagged address is never added as a contact, sent to Emerge, enrolled in an automation or included in a campaign, and its bounces never delete the account or reassign its comments. When the member sets a real email, the regular sync adds them.
+* Added: the `emerge_mail_delete_bounced_user` filter, to keep an account the hard-bounce cleanup would delete. The contact is still marked bounced.
+* Fixed: the subscribe form no longer fires `emerge_campaigns_subscribed` when the contact couldn't be saved.
+* Fixed: HTML email from plugins that set the format with WordPress's `wp_mail_content_type` filter (for example Better Messages' unread-message emails) arrived as raw HTML source. Emerge Mail now decides the format and character set as WordPress does, applying `wp_mail_content_type` and `wp_mail_charset`.
+* Fixed: a From address or name set through WordPress's `wp_mail_from` and `wp_mail_from_name` filters (WooCommerce sets the store name this way) is now used, like a From header. WordPress's own defaults still give way to your sender and From name setting, and "Ignore From set by other plugins" covers these filters too.
+* Improved: on a direct connection, an HTML-only email now also carries a plain-text version derived from it, as email sent through Emerge already does.
+
 = 2.7.0 =
 * Added: Tools › Export Personal Data and Erase Personal Data now include Emerge Mail — the newsletter contact, its segments, campaign emails with opens and clicks, bounces, recurring-series opt-outs and the Activity Log — and, on a site connected to Emerge, everything Emerge holds about the address for this site (contact, consent records, campaign, automation and site emails, bounces, sign-up forms, opens and clicks). Needs the current version of Emerge.
 * Added: an address that unsubscribed, bounced or complained is kept bare on erasure (address and status only), on the site and on Emerge, so it isn't emailed again; WordPress reports it as retained.
@@ -192,8 +203,5 @@ If a mailbox is connected directly on your site rather than through Emerge, emai
 
 == Upgrade Notice ==
 
-= 2.7.0 =
-WordPress's Export and Erase Personal Data tools now cover Emerge Mail and, when connected, Emerge.
-
-= 2.6.1 =
-Welcome emails for new users now go out as transactional email. Direct email connections set up before 2.0 stop working on February 1, 2027 — connect Emerge to keep sending.
+= 2.7.1 =
+Fixes the optional hard-bounce user cleanup, which could delete a member who had changed their email. Adds filters for placeholder addresses and for keeping bounced accounts. Fixes HTML email from plugins using the `wp_mail_content_type` filter arriving as raw HTML, and honours From set through `wp_mail_from` / `wp_mail_from_name`.

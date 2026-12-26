@@ -45,11 +45,15 @@ class Contact_Repository {
 	 * `unsubscribed` rows back to `subscribed` — once a user opts out, only
 	 * an explicit admin action should re-enable them.
 	 *
+	 * A placeholder address (Contact::is_placeholder_address()) is refused —
+	 * 0, as for an invalid one — and an existing contact with one isn't
+	 * handed back, so no path creates, enrolls or segments it.
+	 *
 	 * @param array<string, mixed> $data
 	 */
 	public function upsert_by_email( array $data ): int {
 		$email = sanitize_email( (string) ( $data['email'] ?? '' ) );
-		if ( '' === $email || ! is_email( $email ) ) {
+		if ( '' === $email || ! is_email( $email ) || Contact::is_placeholder_address( $email ) ) {
 			return 0;
 		}
 
@@ -365,6 +369,35 @@ class Contact_Repository {
 			}
 		}
 		return $mailable;
+	}
+
+	/**
+	 * The ids whose address isn't a placeholder (Contact::is_placeholder_address()),
+	 * in their original order — for campaign audiences. Chunked like
+	 * filter_mailable_ids().
+	 *
+	 * @param array<int, int> $ids
+	 * @return array<int, int>
+	 */
+	public function without_placeholder_addresses( array $ids ): array {
+		$ids = array_values( array_unique( array_filter( array_map( 'absint', $ids ) ) ) );
+		if ( empty( $ids ) || ! has_filter( 'emerge_mail_is_placeholder_address' ) ) {
+			return $ids;
+		}
+		global $wpdb;
+		$table       = self::table();
+		$placeholder = array();
+		foreach ( array_chunk( $ids, 500 ) as $chunk ) {
+			$id_placeholders = implode( ',', array_fill( 0, count( $chunk ), '%d' ) );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table is $wpdb->prefix + literal; $id_placeholders is a static list of %d matching $chunk.
+			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id, email FROM {$table} WHERE id IN ({$id_placeholders})", ...$chunk ), ARRAY_A );
+			foreach ( (array) $rows as $row ) {
+				if ( Contact::is_placeholder_address( (string) $row['email'] ) ) {
+					$placeholder[ (int) $row['id'] ] = true;
+				}
+			}
+		}
+		return array_values( array_filter( $ids, static fn( $id ) => ! isset( $placeholder[ $id ] ) ) );
 	}
 
 	/**

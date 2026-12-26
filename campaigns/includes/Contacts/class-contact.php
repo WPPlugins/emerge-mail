@@ -83,6 +83,30 @@ final class Contact {
 		return '' !== $name ? $name : $this->email;
 	}
 
+	/**
+	 * Whether an address is a placeholder — a stand-in some login plugins
+	 * give accounts that shared no email (e.g. a social login), at a domain
+	 * that takes no mail. Other plugins say so through the
+	 * `emerge_mail_is_placeholder_address` filter. A placeholder never
+	 * becomes a contact, never goes to Emerge or into a campaign audience,
+	 * is never enrolled in an automation, and its bounces never trigger the
+	 * hard-bounce cleanup.
+	 */
+	public static function is_placeholder_address( string $email ): bool {
+		$email = trim( $email );
+		if ( '' === $email ) {
+			return false;
+		}
+		/**
+		 * Filters whether an email address is a placeholder rather than a
+		 * real mailbox.
+		 *
+		 * @param bool   $is_placeholder Default false.
+		 * @param string $email          The address.
+		 */
+		return (bool) apply_filters( 'emerge_mail_is_placeholder_address', false, $email );
+	}
+
 	public function is_mailable(): bool {
 		return in_array( $this->status, self::mailable_statuses(), true );
 	}

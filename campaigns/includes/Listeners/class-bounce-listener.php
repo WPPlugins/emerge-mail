@@ -155,7 +155,7 @@ final class Bounce_Listener {
 
 		// Reflect onto the contact (status + opt-in cleanup).
 		if ( $contact ) {
-			$this->reflect_status( $contact, $type );
+			$this->reflect_status( $contact, $type, $email );
 		}
 
 		// Log it — as long as there's something to anchor it to. A bounce for an
@@ -194,11 +194,11 @@ final class Bounce_Listener {
 	 * currently-subscribed contact, so we never downgrade an unsubscribed /
 	 * hard-bounced / complained record back to "soft".
 	 */
-	private function reflect_status( Contact $contact, string $type ): void {
+	private function reflect_status( Contact $contact, string $type, string $bounced_email ): void {
 		switch ( $type ) {
 			case Bounce_Repository::TYPE_HARD:
 				$this->set_status( $contact, Contact::STATUS_BOUNCED );
-				$this->run_hard_bounce_cleanup( $contact );
+				$this->run_hard_bounce_cleanup( $contact, $bounced_email );
 				break;
 			case Bounce_Repository::TYPE_COMPLAINT:
 				$this->set_status( $contact, Contact::STATUS_COMPLAINED );
@@ -224,41 +224,53 @@ final class Bounce_Listener {
 	 * Opt-in hard-bounce cleanup, governed by a single setting. When enabled,
 	 * the bounced address is purged from authorship two ways, both pointing at
 	 * the reassign-user target:
-	 *   - if the address maps to a WordPress user, that account is deleted and
-	 *     its content reassigned (see maybe_delete_linked_user);
+	 *   - if a WordPress user still uses the address, that account is deleted
+	 *     and its content reassigned (see maybe_delete_linked_user);
 	 *   - any non-user (anonymous) comments left under the address are
 	 *     reassigned to the target user.
-	 * The reassign-user target is required for either action to run.
+	 * The reassign-user target is required for either action to run. A
+	 * placeholder address (Contact::is_placeholder_address() — a login
+	 * plugin's stand-in at a domain that takes no mail) skips the cleanup
+	 * entirely: its bounce says nothing about the person.
 	 */
-	private function run_hard_bounce_cleanup( Contact $contact ): void {
+	private function run_hard_bounce_cleanup( Contact $contact, string $bounced_email ): void {
 		if ( '1' !== (string) get_option( Settings_Screen::OPTION_BOUNCE_DELETE_USER, '0' ) ) {
+			return;
+		}
+		if ( Contact::is_placeholder_address( $bounced_email ) || Contact::is_placeholder_address( $contact->email ) ) {
 			return;
 		}
 		$reassign_to = (int) get_option( Settings_Screen::OPTION_BOUNCE_REASSIGN_USER, 0 );
 
-		$this->maybe_delete_linked_user( $contact, $reassign_to );
+		$this->maybe_delete_linked_user( $contact, $bounced_email, $reassign_to );
 		if ( $reassign_to > 0 ) {
-			$this->reassign_anonymous_comments( $contact->email, $reassign_to );
+			$this->reassign_anonymous_comments( $bounced_email, $reassign_to );
 		}
 	}
 
 	/**
-	 * Delete the WordPress user linked to a hard-bounced contact, with guards:
-	 *   - resolve by source_id (wp_user contacts) or by email;
+	 * Delete the WordPress user whose current email is the bounced address,
+	 * with guards:
+	 *   - find the user by the contact's source_id (wp_user contacts) or by
+	 *     the bounced address, then require the account's CURRENT email to be
+	 *     the bounced address (case-insensitive) — a member who has since
+	 *     changed their email is never deleted for their old one;
 	 *   - never delete administrators or anyone who can manage the site;
 	 *   - require a valid, distinct fallback user to inherit content, else skip
 	 *     (don't orphan/destroy posts);
-	 *   - skip on multisite, where content reassignment on delete isn't available.
+	 *   - skip on multisite, where content reassignment on delete isn't available;
+	 *   - the `emerge_mail_delete_bounced_user` filter can keep the account.
+	 * Whatever happens here, the contact stays marked bounced.
 	 */
-	private function maybe_delete_linked_user( Contact $contact, int $reassign_to ): void {
+	private function maybe_delete_linked_user( Contact $contact, string $bounced_email, int $reassign_to ): void {
 		$user = null;
 		if ( Contact::SOURCE_WP_USER === $contact->source && $contact->source_id ) {
 			$user = get_user_by( 'id', (int) $contact->source_id );
 		}
-		if ( ! $user ) {
-			$user = get_user_by( 'email', $contact->email );
+		if ( ! $user || ! self::same_address( (string) $user->user_email, $bounced_email ) ) {
+			$user = get_user_by( 'email', $bounced_email );
 		}
-		if ( ! $user ) {
+		if ( ! $user || ! self::same_address( (string) $user->user_email, $bounced_email ) ) {
 			return;
 		}
 		// Never delete privileged accounts.
@@ -275,8 +287,25 @@ final class Bounce_Listener {
 		if ( is_multisite() ) {
 			return;
 		}
+		/**
+		 * Filters whether a WordPress account whose email hard-bounced is
+		 * deleted (Settings → Bounce handling). Return false to keep it; the
+		 * contact stays marked bounced either way.
+		 *
+		 * @param bool     $delete Default true.
+		 * @param \WP_User $user   The account about to be deleted.
+		 * @param string   $email  The address that bounced.
+		 */
+		if ( ! apply_filters( 'emerge_mail_delete_bounced_user', true, $user, $bounced_email ) ) {
+			return;
+		}
 		require_once ABSPATH . 'wp-admin/includes/user.php';
 		wp_delete_user( (int) $user->ID, (int) $fallback->ID );
+	}
+
+	private static function same_address( string $a, string $b ): bool {
+		$a = trim( $a );
+		return '' !== $a && 0 === strcasecmp( $a, trim( $b ) );
 	}
 
 	/**

@@ -42,7 +42,10 @@ final class User_Trigger {
 			return;
 		}
 		$email = sanitize_email( (string) $user->user_email );
-		if ( '' === $email || ! is_email( $email ) ) {
+		// A placeholder address (a login plugin's stand-in) can't receive the
+		// welcome: no contact, no enrollment. Once the member sets a real
+		// address, the regular WordPress-user sync adds them.
+		if ( '' === $email || ! is_email( $email ) || Contact::is_placeholder_address( $email ) ) {
 			return;
 		}
 

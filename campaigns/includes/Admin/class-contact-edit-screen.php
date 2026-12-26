@@ -171,6 +171,12 @@ class Contact_Edit_Screen {
 			exit;
 		}
 
+		if ( Contact::is_placeholder_address( $email ) ) {
+			$this->error_notice( __( 'This address is a placeholder (flagged by another plugin), not a real mailbox, so it can’t be a contact.', 'emerge-mail' ) );
+			wp_safe_redirect( admin_url( 'admin.php?page=' . Admin_Menu::PAGE_CONTACT_EDIT . ( $id > 0 ? '&id=' . $id : '' ) ) );
+			exit;
+		}
+
 		if ( $id > 0 ) {
 			$this->contacts->update(
 				$id,

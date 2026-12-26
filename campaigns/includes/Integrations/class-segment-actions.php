@@ -162,7 +162,7 @@ final class Segment_Actions {
 	public function push_change( $email, $name, $op, $attempt = 1 ): void {
 		$platform = self::platform();
 		$contact  = $this->contacts->find_by_email( (string) $email );
-		if ( ! $platform || ! $contact || ! in_array( $contact->status, Platform_Contact_Sync::SYNCED_STATUSES, true ) ) {
+		if ( ! $platform || ! $contact || ! in_array( $contact->status, Platform_Contact_Sync::SYNCED_STATUSES, true ) || Contact::is_placeholder_address( $contact->email ) ) {
 			return;
 		}
 		$result = $platform->sync_contacts(

@@ -525,6 +525,9 @@ class Platform {
 		$configured = $this->settings->get_from_name();
 		$from_name  = (string) ( $message->from['name'] ?? '' );
 		if ( '' === $from_name ) {
+			$from_name = $message->from_name; // Set by wp_mail_from_name alone.
+		}
+		if ( '' === $from_name ) {
 			$from_name = '' !== $configured ? $configured : wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES );
 		}
 

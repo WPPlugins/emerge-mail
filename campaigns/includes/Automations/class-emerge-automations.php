@@ -4,6 +4,7 @@ namespace Emerge\Campaigns\Automations;
 
 use Emerge\Campaigns\Admin\Admin_Menu;
 use Emerge\Campaigns\Campaigns\Campaign;
+use Emerge\Campaigns\Contacts\Contact;
 use Emerge\Campaigns\Contacts\Contact_Repository;
 use Emerge\Campaigns\Templates\Merge_Tags;
 use Emerge\Campaigns\Templates\Template_Renderer;
@@ -210,7 +211,8 @@ final class Emerge_Automations {
 		$platform   = self::platform();
 		// A welcome is transactional: it still goes to someone who
 		// unsubscribed from campaigns, never to a bounced or complained address.
-		if ( ! $automation || ! $automation->is_active() || ! $contact || ! $contact->can_receive_transactional() || ! $platform ) {
+		if ( ! $automation || ! $automation->is_active() || ! $contact || ! $contact->can_receive_transactional() || ! $platform
+			|| Contact::is_placeholder_address( $contact->email ) ) {
 			return;
 		}
 

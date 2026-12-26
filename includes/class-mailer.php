@@ -31,7 +31,9 @@ class Mailer {
 			$atts['headers'] = $this->strip_from_header( $atts['headers'] ?? '' );
 		}
 
-		$message = Message::from_wp_mail( $atts );
+		// "Ignore From" also ignores From set through core's wp_mail_from /
+		// wp_mail_from_name filters, not just a From header.
+		$message = Message::from_wp_mail( $atts, ! $this->settings->is_ignore_from_enabled() );
 
 		// A connected Emerge account goes first: the site's mail sends through
 		// its Emerge senders. When Emerge can't take this one right now (plan

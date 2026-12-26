@@ -293,9 +293,12 @@ final class Subscribe_Handler {
 		 * @param int    $contact_id Resulting contact id.
 		 * @param string $email      Subscribed email address.
 		 */
+		if ( $contact_id <= 0 ) {
+			return self::RESULT_ERROR;
+		}
 		do_action( 'emerge_campaigns_subscribed', $contact_id, $email );
 
-		return $contact_id > 0 ? self::RESULT_SUCCESS : self::RESULT_ERROR;
+		return self::RESULT_SUCCESS;
 	}
 
 	/**

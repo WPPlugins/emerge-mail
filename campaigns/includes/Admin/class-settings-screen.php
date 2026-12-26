@@ -167,7 +167,7 @@ class Settings_Screen {
 					<?php esc_html_e( 'Delete the linked WordPress user and reassign this address’s comments', 'emerge-mail' ); ?>
 				</label>
 				<p class="description">
-					<?php esc_html_e( 'When a hard-bounced address maps to a WordPress user, delete that account (administrators and anyone who can manage the site are never deleted; not applied on multisite). Either way, any non-user comments left under the bounced address are reassigned to the user below. The reassign user must be set — otherwise nothing happens.', 'emerge-mail' ); ?>
+					<?php esc_html_e( 'When a hard-bounced address is still a WordPress user’s current email, delete that account — a member who has since changed their email is never deleted for their old one (administrators and anyone who can manage the site are never deleted; not applied on multisite). Either way, any non-user comments left under the bounced address are reassigned to the user below. The reassign user must be set — otherwise nothing happens.', 'emerge-mail' ); ?>
 				</p>
 			</td>
 		</tr>

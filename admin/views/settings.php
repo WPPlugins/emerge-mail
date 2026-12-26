@@ -402,7 +402,7 @@ $emerge_senders_url = is_array( $platform_account ) ? (string) ( ( (array) ( $pl
 							<label for="emerge_ignore_from">
 								<input type="checkbox" id="emerge_ignore_from" name="emerge_ignore_from" value="1"
 									<?php checked( $ignore_from ); ?> />
-								<?php esc_html_e( "Ignore From email set by other plugins. Gmail and Microsoft reject any From address that isn't a verified alias of the connected mailbox, so any caller-supplied From is dropped and the connection's mailbox (or the From email override) is used instead.", 'emerge-mail' ); ?>
+								<?php esc_html_e( "Ignore the From email and name set by other plugins, whether in a From header or through WordPress's wp_mail_from and wp_mail_from_name filters. Gmail and Microsoft reject any From address that isn't a verified alias of the connected mailbox, so any caller-supplied From is dropped and the connection's mailbox (or the From email override) is used instead, with the From name above.", 'emerge-mail' ); ?>
 							</label>
 						</fieldset>
 					</td>

@@ -4,6 +4,7 @@ namespace Emerge\Campaigns\Campaigns;
 
 use Emerge\Campaigns\Admin\Admin_Menu;
 use Emerge\Campaigns\Automations\Automation_Repository;
+use Emerge\Campaigns\Contacts\Contact;
 use Emerge\Campaigns\Contacts\Contact_Repository;
 use Emerge\Campaigns\Contacts\Unsubscribe_Repository;
 use Emerge\Campaigns\Templates\Merge_Tags;
@@ -298,6 +299,9 @@ class Platform_Dispatcher {
 					$reason = 'contact_unsubscribed';
 				} elseif ( ! is_email( $contact->email ) ) {
 					$reason = 'invalid_email';
+				} elseif ( Contact::is_placeholder_address( $contact->email ) ) {
+					// Flagged after this campaign's audience was taken.
+					$reason = 'placeholder_address';
 				}
 				if ( '' !== $reason ) {
 					$this->sends->mark_failed( $send_id, $reason );

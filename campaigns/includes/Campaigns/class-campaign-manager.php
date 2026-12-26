@@ -2,6 +2,7 @@
 
 namespace Emerge\Campaigns\Campaigns;
 
+use Emerge\Campaigns\Contacts\Contact_Repository;
 use Emerge\Campaigns\Contacts\Unsubscribe_Repository;
 use Emerge\Campaigns\Segments\Segment;
 use Emerge\Campaigns\Segments\Segment_Evaluator;
@@ -146,7 +147,9 @@ class Campaign_Manager {
 				return false;
 			}
 
-			$contact_ids = $this->evaluator->resolve_audience_ids( $campaign->segment_id );
+			// Placeholder addresses (Contact::is_placeholder_address()) never
+			// make the audience — e.g. one made before it was flagged.
+			$contact_ids = ( new Contact_Repository() )->without_placeholder_addresses( $this->evaluator->resolve_audience_ids( $campaign->segment_id ) );
 
 			// Filter out recipients who've already opted out of this
 			// recurring series. Children spawned by the sweeper inherit
